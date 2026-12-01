@@ -24,6 +24,7 @@
 package org.mpxj;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 /**
  * This class represents an amount, spread over a period of time.
@@ -124,7 +125,10 @@ public abstract class TimephasedItem<T>
       if (o instanceof TimephasedItem<?>)
       {
          TimephasedItem<T> t = (TimephasedItem<T>) o;
-         result = m_start.equals(t.m_start) && m_finish.equals(t.m_finish) && m_totalAmount.equals(t.m_totalAmount) && m_amountPerHour.equals(t.m_amountPerHour);
+         result = m_start != null && m_start.equals(t.m_start) &&
+            m_finish != null && m_finish.equals(t.m_finish) &&
+            m_totalAmount != null && m_totalAmount.equals(t.m_totalAmount) &&
+            m_amountPerHour != null && m_amountPerHour.equals(t.m_amountPerHour);
       }
 
       return result;
@@ -132,7 +136,7 @@ public abstract class TimephasedItem<T>
 
    @Override public int hashCode()
    {
-      return m_start.hashCode() + m_finish.hashCode() + m_totalAmount.hashCode() + m_amountPerHour.hashCode();
+      return Objects.hash(m_start, m_totalAmount, m_finish, m_amountPerHour);
    }
 
    private LocalDateTime m_start;

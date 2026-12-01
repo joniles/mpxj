@@ -22,33 +22,33 @@
 
 package org.mpxj.cpm;
 
-import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.mpxj.ActivityType;
 import org.mpxj.ConstraintType;
-import org.mpxj.DayType;
 import org.mpxj.Duration;
 import org.mpxj.LocalTimeRange;
 import org.mpxj.PercentCompleteType;
 import org.mpxj.ProjectCalendar;
-import org.mpxj.ProjectCalendarHours;
 import org.mpxj.ProjectFile;
 import org.mpxj.Relation;
+import org.mpxj.RelationType;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceType;
 import org.mpxj.Task;
 import org.mpxj.TaskField;
 import org.mpxj.TimeUnit;
-import org.mpxj.common.BooleanHelper;
 import org.mpxj.common.LocalDateTimeHelper;
 import org.mpxj.common.NumberHelper;
 
@@ -63,7 +63,9 @@ public class PrimaveraScheduler implements Scheduler
    {
       m_file = file;
       m_dataDate = file.getProjectProperties().getStatusDate();
-      m_twentyFourHourCalendar = createTwentyFourHourCalendar();
+      m_dateCalculator = new PrimaveraDateCalculator(m_file, () -> m_dataDate);
+      m_useExpectedFinish = file.getProjectProperties().getUseExpectedFinishDates();
+      m_remainingDurationUpdated = new HashSet<>();
 
       m_projectStartDate = startDate;
 
@@ -96,11 +98,20 @@ public class PrimaveraScheduler implements Scheduler
 
       if (mustFinishBy == null || earlyFinish.isAfter(mustFinishBy))
       {
-         m_projectFinishDate = earlyFinish;
+         m_forwardPassFinishDate = earlyFinish;
       }
       else
       {
-         m_projectFinishDate = mustFinishBy;
+         m_forwardPassFinishDate = mustFinishBy;
+      }
+
+      if (mustFinishBy == null)
+      {
+         m_backwardPassFinishDate = earlyFinish;
+      }
+      else
+      {
+         m_backwardPassFinishDate = mustFinishBy;
       }
 
       backwardPass(activities);
@@ -116,8 +127,8 @@ public class PrimaveraScheduler implements Scheduler
 
       calculateLongestPath(activities);
 
-      m_file.getProjectProperties().setStartDate(m_projectStartDate);
-      m_file.getProjectProperties().setFinishDate(m_projectFinishDate);
+      m_file.getProjectProperties().setStartDate(m_file.getEarliestStartDate());
+      m_file.getProjectProperties().setFinishDate(m_forwardPassFinishDate);
       m_file.getProjectProperties().setScheduledFinish(earlyFinish);
    }
 
@@ -158,57 +169,195 @@ public class PrimaveraScheduler implements Scheduler
          return;
       }
 
-      if (activity.getActualStart() == null)
-      {
-         assignment.setRemainingEarlyStart(assignment.getPlannedStart() != null && assignment.getPlannedStart().isAfter(activity.getRemainingEarlyStart()) ? assignment.getPlannedStart() : activity.getRemainingEarlyStart());
-      }
-      else
+      if (assignment.getActualFinish() != null)
       {
          assignment.setRemainingEarlyStart(activity.getRemainingEarlyStart());
+         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyStart());
+         assignment.setRemainingLateStart(activity.getRemainingLateFinish());
+         assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
+         assignment.setStart(assignment.getActualStart());
+         assignment.setFinish(assignment.getActualFinish());
+         return;
       }
-      assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
 
-      if (activity.getActivityType() == ActivityType.LEVEL_OF_EFFORT || assignment.getResource().getType() == ResourceType.MATERIAL)
+      // Only update actuals if Recalculate Actual Units And Cost When Duration Percent Complete Changes
+      // is set, and the parent activity's remaining duration has changed.
+      if (m_remainingDurationUpdated.contains(assignment.getTaskUniqueID()) && m_file.getProjectProperties().getRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges())
       {
-         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyFinish());
-         assignment.setRemainingLateStart(activity.getRemainingLateStart());
+         updateDatesAndActuals(assignment);
       }
       else
       {
-         // The case where a resource has zero work on a resource assignment is the
-         // one case that we seem to have problems matching P6. Sometimes P6 will
-         // set the Remaining Early Start and Remaining Early Finish to match the
-         // activity. Sometimes it will set the Remaining Early Start to match the activity
-         // and the Remaining Early Finish the same as the Remaining Early Start.
-         // Can't get to the bottom of the logic it's using...
-         if (assignment.getRemainingWork().getDuration() == 0.0)
-         {
-            if (assignment.getActualFinish() == null)
-            {
-               assignment.setRemainingEarlyFinish(activity.getRemainingEarlyFinish());
-               assignment.setRemainingLateStart(activity.getRemainingLateStart());
-            }
-            else
-            {
-               assignment.setRemainingEarlyFinish(assignment.getRemainingEarlyStart());
-               assignment.setRemainingLateStart(assignment.getRemainingLateFinish());
-            }
-         }
-         else
-         {
-            assignment.setRemainingEarlyFinish(getEquivalentPreviousWorkFinish(getEffectiveCalendar(assignment), getDateFromWork(getEffectiveCalendar(assignment), assignment.getRemainingUnits(), assignment.getRemainingEarlyStart(), assignment.getRemainingWork())));
-            assignment.setRemainingLateStart(getDateFromWork(getEffectiveCalendar(assignment), assignment.getRemainingUnits(), assignment.getRemainingLateFinish(), assignment.getRemainingWork().negate()));
-         }
+         updateDatesOnly(assignment);
       }
 
-      if (activity.getActualStart() == null && (assignment.getPlannedStart() == null || assignment.getRemainingEarlyStart().isAfter(assignment.getPlannedStart())))
+      if (activity.getActualStart() == null)
       {
          assignment.setPlannedStart(assignment.getRemainingEarlyStart());
          assignment.setPlannedFinish(assignment.getRemainingEarlyFinish());
       }
 
       assignment.setStart(assignment.getActualStart() == null ? assignment.getRemainingEarlyStart() : assignment.getActualStart());
-      assignment.setFinish(assignment.getActualFinish() == null ? assignment.getRemainingEarlyFinish() : assignment.getActualFinish());
+      assignment.setFinish(assignment.getRemainingEarlyFinish());
+   }
+
+   /**
+    * Updates an assignment's remaining early/late start/finish dates.
+    *
+    * @param assignment target assignment
+    */
+   private void updateDatesOnly(ResourceAssignment assignment)
+   {
+      Task activity = assignment.getTask();
+      LocalDateTime earlyStart = activity.getRemainingEarlyStart();
+      LocalDateTime lateFinish = activity.getRemainingLateFinish();
+      LocalDateTime earlyFinish;
+      LocalDateTime lateStart;
+
+      ProjectCalendar governingCalendar = getEffectiveCalendar(assignment);
+      Duration atCompletionWork = assignment.getWork();
+      Duration plannedWork = governingCalendar.getWork(assignment.getPlannedStart(), assignment.getPlannedFinish(), TimeUnit.HOURS);
+
+      if (assignment.getResource().getType() != ResourceType.NON_LABOR && assignment.getActualStart() == null && atCompletionWork.getDuration() == 0.0 && plannedWork.getDuration() != 0.0)
+      {
+         // No computable duration - fall back on planned duration
+         if (assignment.getActualStart() == null)
+         {
+            Duration lag = assignment.getDelay();
+            Duration remainingLag = assignment.getRemainingDelay();
+            if (lag != null && lag.getDuration() != 0 && remainingLag != null && remainingLag.getDuration() != 0)
+            {
+               earlyStart = governingCalendar.getNextWorkStart(governingCalendar.getDate(earlyStart, remainingLag));
+            }
+         }
+
+         earlyFinish = governingCalendar.getDate(earlyStart, plannedWork);
+         lateStart = governingCalendar.getDate(lateFinish, plannedWork.negate());
+      }
+      else
+      {
+         Duration remainingWork = assignment.getRemainingWork();
+         if (remainingWork.getDuration() == 0.0 || activity.getActivityType() == ActivityType.LEVEL_OF_EFFORT)
+         {
+            earlyFinish = activity.getRemainingEarlyFinish();
+            lateStart = activity.getRemainingLateStart();
+         }
+         else
+         {
+            if (assignment.getActualStart() == null)
+            {
+               Duration lag = assignment.getDelay();
+               Duration remainingLag = assignment.getRemainingDelay();
+               if (lag != null && lag.getDuration() != 0 && remainingLag != null && remainingLag.getDuration() != 0)
+               {
+                  earlyStart = governingCalendar.getNextWorkStart(governingCalendar.getDate(earlyStart, remainingLag));
+               }
+            }
+
+            earlyFinish = getDateFromWork(governingCalendar, assignment.getRemainingUnits(), earlyStart, remainingWork);
+            lateStart = getDateFromWork(governingCalendar, assignment.getRemainingUnits(), lateFinish, remainingWork.negate());
+         }
+      }
+
+      assignment.setRemainingEarlyStart(earlyStart);
+      assignment.setRemainingEarlyFinish(earlyFinish);
+      assignment.setRemainingLateStart(lateStart);
+      assignment.setRemainingLateFinish(lateFinish);
+   }
+
+   /**
+    * Updates an assignment's remaining early/late start/finish dates
+    * and updates actual and remaining work.
+    *
+    * @param assignment target assignment
+    */
+   private void updateDatesAndActuals(ResourceAssignment assignment)
+   {
+      Task activity = assignment.getTask();
+      if (activity.getActivityType() == ActivityType.LEVEL_OF_EFFORT)
+      {
+         assignment.setRemainingEarlyStart(activity.getRemainingEarlyStart());
+         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyFinish());
+         assignment.setRemainingLateStart(activity.getRemainingLateStart());
+         assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
+         return;
+      }
+
+      if (m_useExpectedFinish && activity.getExpectedFinish() != null)
+      {
+         assignment.setRemainingEarlyStart(activity.getRemainingEarlyStart());
+         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyFinish());
+         assignment.setRemainingLateStart(activity.getRemainingLateStart());
+         assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
+         return;
+      }
+
+      double durationPercentComplete = NumberHelper.getDouble(activity.getPercentageComplete());
+      ProjectCalendar governingCalendar = getEffectiveCalendar(assignment);
+      Duration plannedWork = assignment.getPlannedWork();
+      if (plannedWork == null || plannedWork.getDuration() == 0.0)
+      {
+         double plannedWorkFromAssignment = governingCalendar.getWork(assignment.getPlannedStart(), assignment.getPlannedFinish(), TimeUnit.HOURS).getDuration();
+         double actualWorkFromAssignment = (plannedWorkFromAssignment * durationPercentComplete) / 100.0;
+         Duration remainingWorkFromAssignment = Duration.getInstance(plannedWorkFromAssignment - actualWorkFromAssignment, TimeUnit.HOURS);
+
+         LocalDateTime earlyStart = activity.getRemainingEarlyStart();
+         LocalDateTime lateFinish = activity.getRemainingLateFinish();
+         LocalDateTime earlyFinish = m_dateCalculator.getDate(governingCalendar, earlyStart, remainingWorkFromAssignment);
+         LocalDateTime lateStart = m_dateCalculator.getDate(governingCalendar, lateFinish, remainingWorkFromAssignment.negate());
+
+         assignment.setRemainingEarlyStart(earlyStart);
+         assignment.setRemainingEarlyFinish(earlyFinish);
+         assignment.setRemainingLateStart(lateStart);
+         assignment.setRemainingLateFinish(lateFinish);
+         return;
+      }
+
+      double remainingUnitsPerTime = NumberHelper.getDouble(assignment.getRemainingUnits());
+      if (remainingUnitsPerTime < 0.001)
+      {
+         // P6 treats remaining units/time as zero if the value is below a certain threshold
+         assignment.setRemainingEarlyStart(activity.getRemainingEarlyStart());
+         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyStart());
+         assignment.setRemainingLateStart(activity.getRemainingLateFinish());
+         assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
+         return;
+      }
+
+      if (assignment.getActualStart() != null && durationPercentComplete == 0.0)
+      {
+         assignment.setRemainingEarlyStart(activity.getRemainingEarlyStart());
+         assignment.setRemainingEarlyFinish(activity.getRemainingEarlyFinish());
+         assignment.setRemainingLateStart(activity.getRemainingLateStart());
+         assignment.setRemainingLateFinish(activity.getRemainingLateFinish());
+         return;
+      }
+
+      double plannedUnits = plannedWork.convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+      double actualUnits = (durationPercentComplete * plannedUnits) / 100.0;
+      double remainingUnits = plannedUnits - actualUnits;
+      Duration actualWork = Duration.getInstance((actualUnits * 100.0) / remainingUnitsPerTime, TimeUnit.HOURS);
+      Duration remainingWork = Duration.getInstance((remainingUnits * 100.0) / remainingUnitsPerTime, TimeUnit.HOURS);
+
+      LocalDateTime earlyStart = activity.getRemainingEarlyStart();
+
+      Duration lag = assignment.getDelay();
+      Duration remainingLag = assignment.getRemainingDelay();
+      if (lag != null && lag.getDuration() != 0 && remainingLag != null && remainingLag.getDuration() != 0)
+      {
+         earlyStart = governingCalendar.getNextWorkStart(governingCalendar.getDate(earlyStart, remainingLag));
+      }
+
+      LocalDateTime lateFinish = activity.getRemainingLateFinish();
+      LocalDateTime earlyFinish = m_dateCalculator.getDate(governingCalendar, earlyStart, remainingWork);
+      LocalDateTime lateStart = m_dateCalculator.getDate(governingCalendar, lateFinish, remainingWork.negate());
+
+      assignment.setActualWork(actualWork);
+      assignment.setRemainingWork(remainingWork);
+      assignment.setRemainingEarlyStart(earlyStart);
+      assignment.setRemainingEarlyFinish(earlyFinish);
+      assignment.setRemainingLateStart(lateStart);
+      assignment.setRemainingLateFinish(lateFinish);
    }
 
    /**
@@ -307,6 +456,11 @@ public class PrimaveraScheduler implements Scheduler
                case FINISH_NO_EARLIER_THAN:
                {
                   earlyFinish = task.getConstraintDate();
+                  if (!isWorkingTime(task, earlyFinish))
+                  {
+                     earlyFinish = getEquivalentNextWorkStart(task, earlyFinish);
+                  }
+
                   earlyStart = getDateFromFinishAndDuration(task, earlyFinish);
                   break;
                }
@@ -320,8 +474,16 @@ public class PrimaveraScheduler implements Scheduler
          }
          else
          {
-            drivingRelations = getDrivingRelations(task, predecessors);
-            earlyStart = drivingRelations.get(0).getDate();
+            drivingRelations = getForwardPassDrivingRelations(task, predecessors);
+            earlyStart = drivingRelations.get(0).getStartDate();
+            if (earlyStart.isBefore(m_projectStartDate))
+            {
+               earlyStart = m_projectStartDate;
+            }
+            else
+            {
+               earlyFinish = drivingRelations.get(0).getFinishDate();
+            }
          }
 
          switch (getConstraintType(task))
@@ -357,6 +519,7 @@ public class PrimaveraScheduler implements Scheduler
                {
                   drivingRelations.clear();
                   earlyStart = earliestStart;
+                  earlyFinish = null;
                }
                break;
             }
@@ -391,8 +554,15 @@ public class PrimaveraScheduler implements Scheduler
                if (startOn.isAfter(earlyStart))
                {
                   drivingRelations.clear();
-                  earlyFinish = task.getConstraintDate();
                   earlyStart = startOn;
+                  if (task.getActivityType() == ActivityType.FINISH_MILESTONE)
+                  {
+                     earlyFinish = startOn;
+                  }
+                  else
+                  {
+                     earlyFinish = getEquivalentPreviousWorkFinish(task, task.getConstraintDate());
+                  }
                }
                break;
             }
@@ -403,11 +573,22 @@ public class PrimaveraScheduler implements Scheduler
             }
          }
 
-         // Don't adjust early start for a finish milestone
-         if (task.getActivityType() != ActivityType.FINISH_MILESTONE)
+         if (task.getActivityType() == ActivityType.FINISH_MILESTONE)
+         {
+            // Don't adjust early start for a finish milestone unless we're not aligned with a work finish
+            if (!earlyStart.isEqual(getEquivalentPreviousWorkFinish(task, earlyStart)))
+            {
+               earlyStart = getNextWorkStart(task, earlyStart);
+            }
+         }
+         else
          {
             // Next work start
             earlyStart = getNextWorkStart(task, earlyStart);
+            if (task.getActivityType() == ActivityType.START_MILESTONE)
+            {
+               earlyFinish = earlyStart;
+            }
          }
       }
       else
@@ -439,8 +620,12 @@ public class PrimaveraScheduler implements Scheduler
             }
             else
             {
-               drivingRelations = getDrivingRelations(task, predecessors);
-               earlyStart = getNextWorkStart(task, drivingRelations.get(0).getDate());
+               drivingRelations = getForwardPassDrivingRelations(task, predecessors);
+               earlyStart = getNextWorkStart(task, drivingRelations.get(0).getStartDate());
+               if (earlyStart.isBefore(m_projectStartDate))
+               {
+                  earlyStart = getNextWorkStart(task, m_projectStartDate);
+               }
                earlyFinish = getDateFromStartAndRemainingDuration(task, earlyStart);
             }
          }
@@ -453,8 +638,12 @@ public class PrimaveraScheduler implements Scheduler
             }
             else
             {
-               drivingRelations = getDrivingRelations(task, predecessors);
-               earlyStart = drivingRelations.get(0).getDate();
+               drivingRelations = getForwardPassDrivingRelations(task, predecessors);
+               earlyStart = drivingRelations.get(0).getStartDate();
+               if (earlyStart.isBefore(m_projectStartDate))
+               {
+                  earlyStart = m_projectStartDate;
+               }
                earlyFinish = getDateFromStartAndRemainingDuration(task, earlyStart);
             }
          }
@@ -481,18 +670,35 @@ public class PrimaveraScheduler implements Scheduler
          drivingRelations.forEach(d -> d.getRelation().setDriving(true));
       }
 
-      // TODO: we need to consider when to apply Expected Finish if it is set
-      //      if (task.getExpectedFinish() != null &&
-      //         task.getActualStart() != null &&
-      //         task.getActualFinish() == null &&
-      //         task.getExpectedFinish().isAfter(m_dataDate) &&
-      //         task.getTotalSlack() != null && task.getTotalSlack().getDuration() > 0 &&
-      //         !task.getExpectedFinish().isBefore(task.getRemainingEarlyStart()))
-      //      {
-      //         task.setEarlyFinish(task.getExpectedFinish());
-      //      }
+      // Rather than calculating Early Finish from Remaining Duration,
+      // Expected Finish allows the user to set Early Finish, and P6 will calculate
+      // the Remaining Duration from that.
+      if (m_useExpectedFinish &&
+         task.getExpectedFinish() != null && // We have an expected finish date
+         task.getActualFinish() == null && // The activity is not complete
+         task.getConstraintType() != ConstraintType.AS_LATE_AS_POSSIBLE && // ALAP will override early finish
+         !task.getExpectedFinish().isBefore(earlyStart) && // The expected finish is >= early start
+         !task.getExpectedFinish().isBefore(m_dataDate) && // The expected finish is >= the data date
+         !taskHasFinishDrivingPredecessor(task) && // FF and SF predecessors (appear to) override Expected Finish
+         task.getEffectiveCalendar().getWork(task.getEarlyFinish(), task.getExpectedFinish(), TimeUnit.HOURS).getDuration() != 0) // Expected Finish  actually has an effect
+      {
+         task.setEarlyFinish(task.getExpectedFinish());
+         task.setRemainingEarlyFinish(task.getExpectedFinish());
+         setRemainingDuration(task, task.getEffectiveCalendar().getWork(task.getRemainingEarlyStart(), task.getEarlyFinish(), TimeUnit.HOURS));
+      }
 
       updateDurationsAndPercentComplete(task);
+   }
+
+   /**
+    * Returns true if the task has any predecessors which are SF or FF.
+    *
+    * @param task target task
+    * @return true if predecessor drives finish date
+    */
+   private boolean taskHasFinishDrivingPredecessor(Task task)
+   {
+      return task.getPredecessors().stream().anyMatch(r -> r.getType() == RelationType.FINISH_FINISH || r.getType() == RelationType.START_FINISH);
    }
 
    /**
@@ -562,7 +768,7 @@ public class PrimaveraScheduler implements Scheduler
       Duration remainingDuration = task.getEffectiveCalendar().getWork(task.getRemainingEarlyStart(), task.getEarlyFinish(), TimeUnit.HOURS);
 
       task.setActualDuration(actualDuration);
-      task.setRemainingDuration(remainingDuration);
+      setRemainingDuration(task, remainingDuration);
       task.setDuration(calculateAtCompletionDuration(task));
       task.setPercentageComplete(calculateDurationPercentComplete(task));
    }
@@ -629,12 +835,24 @@ public class PrimaveraScheduler implements Scheduler
     * @param predecessors task predecessors
     * @return list of DrivingRelation instances
     */
-   private List<DrivingRelation> getDrivingRelations(Task task, List<Relation> predecessors) throws CpmException
+   private List<DrivingRelation> getForwardPassDrivingRelations(Task task, List<Relation> predecessors) throws CpmException
    {
       List<DrivingRelation> relations = predecessors.stream().map(this::calculateEarlyStart).collect(Collectors.toList());
-      LocalDateTime earlyStart = relations.stream().map(d -> getNextWorkStart(task, d.getDate())).max(Comparator.naturalOrder()).orElseThrow(() -> new CpmException("Missing early start date"));
-      relations.removeIf(r -> !getNextWorkStart(task, r.getDate()).isEqual(earlyStart));
+      LocalDateTime earlyStart = relations.stream().map(d -> getNextWorkStart(task, d.getStartDate())).max(Comparator.naturalOrder()).orElseThrow(() -> new CpmException("Missing early start date"));
+      relations.removeIf(r -> !getNextWorkStart(task, r.getStartDate()).isEqual(earlyStart));
       return relations;
+   }
+
+   /**
+    * Retrieve the driving relation used by the backward pass.
+    *
+    * @param successors successo activities
+    * @return driving relation
+    */
+   private DrivingRelation getBackwardPassDrivingRelation(List<Relation> successors)
+   {
+      List<DrivingRelation> drivingRelations = successors.stream().map(this::calculateLateFinish).collect(Collectors.toList());
+      return drivingRelations.stream().min(Comparator.comparing(DrivingRelation::getFinishDate)).orElse(null);
    }
 
    /**
@@ -662,6 +880,7 @@ public class PrimaveraScheduler implements Scheduler
    {
       List<Relation> successors = m_file.getRelations().getSuccessors(task).stream().filter(r -> isActivity(r.getSuccessorTask())).collect(Collectors.toList());
       LocalDateTime lateFinish;
+      LocalDateTime lateStart = null;
 
       if (task.getActualFinish() == null)
       {
@@ -672,10 +891,14 @@ public class PrimaveraScheduler implements Scheduler
                if (m_file.getProjectProperties().getMustFinishBy() != null)
                {
                   lateFinish = m_file.getProjectProperties().getMustFinishBy();
+                  if (!isWorkingTime(task, lateFinish))
+                  {
+                     lateFinish = getEquivalentPreviousWorkFinish(task, lateFinish);
+                  }
                }
                else
                {
-                  lateFinish = m_projectFinishDate;
+                  lateFinish = m_backwardPassFinishDate;
                }
             }
             else
@@ -685,8 +908,16 @@ public class PrimaveraScheduler implements Scheduler
          }
          else
          {
-            List<DrivingRelation> drivingRelations = successors.stream().map(this::calculateLateFinish).collect(Collectors.toList());
-            lateFinish = drivingRelations.stream().map(DrivingRelation::getDate).min(Comparator.naturalOrder()).orElseThrow(() -> new CpmException("Missing late start date"));
+            DrivingRelation drivingRelation = getBackwardPassDrivingRelation(successors);
+            lateStart = drivingRelation.getStartDate();
+            lateFinish = drivingRelation.getFinishDate();
+
+            if (lateFinish.isAfter(m_backwardPassFinishDate))
+            {
+               // If we're between working periods, move back to the last work finish
+               lateStart = null;
+               lateFinish = getEquivalentPreviousWorkFinish(drivingRelation.getRelation().getPredecessorTask(), m_backwardPassFinishDate);
+            }
          }
 
          switch (getConstraintType(task))
@@ -698,7 +929,16 @@ public class PrimaveraScheduler implements Scheduler
                   LocalDateTime latestFinish = getDateFromStartAndDuration(task, task.getConstraintDate());
                   if (lateFinish.isAfter(latestFinish))
                   {
+                     if (lateStart != null)
+                     {
+                        lateStart = task.getConstraintDate();
+                     }
+
                      lateFinish = latestFinish;
+                     if (!isWorkingTime(task, lateFinish))
+                     {
+                        lateFinish = getEquivalentPreviousWorkFinish(task, lateFinish);
+                     }
                   }
                }
                break;
@@ -734,6 +974,7 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (lateFinish.isAfter(task.getConstraintDate()))
                {
+                  lateStart = null;
                   lateFinish = task.getConstraintDate();
                }
                break;
@@ -754,6 +995,10 @@ public class PrimaveraScheduler implements Scheduler
                   LocalDateTime latestFinish = getDateFromStartAndDuration(task, task.getSecondaryConstraintDate());
                   if (lateFinish.isAfter(latestFinish))
                   {
+                     if (lateStart != null)
+                     {
+                        lateStart = task.getSecondaryConstraintDate();
+                     }
                      lateFinish = latestFinish;
                   }
                   break;
@@ -776,7 +1021,10 @@ public class PrimaveraScheduler implements Scheduler
          }
 
          // If we are at the start of the next period of work, we can move back to the end of the previous period of work
-         lateFinish = getEquivalentPreviousWorkFinish(task, lateFinish);
+         if (task.getActivityType() != ActivityType.START_MILESTONE)
+         {
+            lateFinish = getEquivalentPreviousWorkFinish(task, lateFinish);
+         }
       }
       else
       {
@@ -788,13 +1036,13 @@ public class PrimaveraScheduler implements Scheduler
             }
             else
             {
-               lateFinish = m_projectFinishDate;
+               lateFinish = m_backwardPassFinishDate;
             }
          }
          else
          {
-            List<DrivingRelation> drivingRelations = successors.stream().map(this::calculateLateFinish).collect(Collectors.toList());
-            lateFinish = drivingRelations.stream().map(DrivingRelation::getDate).min(Comparator.naturalOrder()).orElseThrow(() -> new CpmException("Missing late start date"));
+            DrivingRelation drivingRelation = getBackwardPassDrivingRelation(successors);
+            lateFinish = adjustLateFinish(drivingRelation.getRelation(), drivingRelation.getFinishDate());
          }
       }
 
@@ -803,14 +1051,10 @@ public class PrimaveraScheduler implements Scheduler
          lateFinish = task.getExternalLateFinish();
       }
 
-      LocalDateTime lateStart = getDateFromFinishAndRemainingDuration(task, lateFinish);
-      if (task.getActivityType() == ActivityType.START_MILESTONE)
+      if (lateStart == null)
       {
-         lateStart = getNextWorkStart(task, lateStart);
-      }
-      else
-      {
-         if (task.getActivityType() != ActivityType.FINISH_MILESTONE && hasRemainingDuration(task))
+         lateStart = getDateFromFinishAndRemainingDuration(task, lateFinish);
+         if (task.getActivityType() != ActivityType.START_MILESTONE && task.getActivityType() != ActivityType.FINISH_MILESTONE && hasRemainingDuration(task))
          {
             lateStart = getNextWorkStart(task, lateStart);
          }
@@ -852,14 +1096,12 @@ public class PrimaveraScheduler implements Scheduler
 
          case FINISH_FINISH:
          {
-            earlyStart = calculateEarlyStartForFinishFinish(relation);
-            break;
+            return calculateEarlyStartForFinishFinish(relation);
          }
 
          case START_FINISH:
          {
-            earlyStart = calculateEarlyStartForStartFinish(relation);
-            break;
+            return calculateEarlyStartForStartFinish(relation);
          }
 
          default:
@@ -868,7 +1110,7 @@ public class PrimaveraScheduler implements Scheduler
          }
       }
 
-      return new DrivingRelation(relation, earlyStart);
+      return new DrivingRelation(relation, earlyStart, null);
    }
 
    /**
@@ -878,529 +1120,6 @@ public class PrimaveraScheduler implements Scheduler
     * @return calculated early start date
     */
    private LocalDateTime calculateEarlyStartForFinishStart(Relation relation)
-   {
-      Task predecessorTask = relation.getPredecessorTask();
-      Task successorTask = relation.getSuccessorTask();
-
-      if (predecessorTask.getActualStart() == null)
-      {
-         // Predecessor not started
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               return predecessorTask.getEarlyFinish();
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyFinish());
-            }
-
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyFinish());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyFinish());
-            }
-
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         return addLag(relation, predecessorTask.getEarlyFinish());
-      }
-
-      // Predecessor started
-      if (predecessorTask.getActualFinish() != null)
-      {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               return predecessorTask.getEarlyFinish();
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
-               double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-               if (lagDurationInHours > actualLagDurationInHours)
-               {
-                  Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                  return addLag(relation, predecessorTask.getEarlyFinish(), remainingLag);
-               }
-               return predecessorTask.getEarlyFinish();
-            }
-
-            return predecessorTask.getEarlyFinish();
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return predecessorTask.getEarlyFinish();
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return predecessorTask.getEarlyFinish();
-            }
-
-            return predecessorTask.getEarlyFinish();
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return predecessorTask.getEarlyFinish();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return predecessorTask.getEarlyFinish();
-         }
-
-         return predecessorTask.getEarlyFinish();
-      }
-
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
-      {
-         // Successor not started
-         if (relation.getLag().getDuration() == 0)
-         {
-            getNextWorkStart(successorTask, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         return addLag(relation, predecessorTask.getEarlyFinish());
-      }
-
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // successor not finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyFinish());
-         }
-
-         return addLag(relation, predecessorTask.getEarlyFinish());
-      }
-
-      // successor finished
-      if (relation.getLag().getDuration() == 0)
-      {
-         return addLag(relation, predecessorTask.getEarlyFinish());
-      }
-
-      if (relation.getLag().getDuration() > 0)
-      {
-         return addLag(relation, predecessorTask.getEarlyFinish());
-      }
-
-      return addLag(relation, predecessorTask.getEarlyFinish());
-   }
-
-   /**
-    * Calculate the early start for the successor task in a start-start relationship.
-    *
-    * @param relation relationship between two tasks
-    * @return calculated early start date
-    */
-   private LocalDateTime calculateEarlyStartForStartStart(Relation relation)
-   {
-      Task predecessorTask = relation.getPredecessorTask();
-      Task successorTask = relation.getSuccessorTask();
-
-      if (predecessorTask.getActualStart() == null)
-      {
-         // Predecessor not started
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               // why adjust the next work start with the lag calendar? not sure, but it seems to work ;-)
-               return getLagCalendar(relation).getNextWorkStart(predecessorTask.getEarlyStart());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyStart());
-            }
-
-            return addLag(relation, predecessorTask.getEarlyStart());
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyStart());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return addLag(relation, predecessorTask.getEarlyStart());
-            }
-
-            return addLag(relation, predecessorTask.getEarlyStart());
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyStart());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return addLag(relation, predecessorTask.getEarlyStart());
-         }
-
-         return addLag(relation, predecessorTask.getEarlyStart());
-      }
-
-      // Predecessor started
-      if (predecessorTask.getActualFinish() != null)
-      {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               LocalDateTime earlyStart = addLag(relation, predecessorTask.getActualStart());
-               if (earlyStart.isBefore(m_dataDate))
-               {
-                  return predecessorTask.getEarlyStart();
-               }
-               return earlyStart;
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               LocalDateTime earlyStart = addLag(relation, predecessorTask.getActualStart());
-               if (earlyStart.isBefore(m_dataDate))
-               {
-                  return predecessorTask.getEarlyStart();
-               }
-               return earlyStart;
-            }
-
-            return addLag(relation, predecessorTask.getActualStart());
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return predecessorTask.getEarlyStart();
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               LocalDateTime earlyStart = addLag(relation, predecessorTask.getActualStart());
-               if (earlyStart.isBefore(m_dataDate))
-               {
-                  return predecessorTask.getEarlyStart();
-               }
-               return earlyStart;
-            }
-
-            return predecessorTask.getEarlyStart();
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return predecessorTask.getEarlyStart();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return predecessorTask.getEarlyStart();
-         }
-
-         return predecessorTask.getEarlyStart();
-      }
-
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
-      {
-         // Successor not started
-         double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-         double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-         if (actualDurationInHours == 0 || lagDurationInHours <= 0.0)
-         {
-            // We have a milestone, or we have no positive lag
-            return predecessorTask.getEarlyStart();
-         }
-
-         if (actualDurationInHours >= lagDurationInHours)
-         {
-            // We have progressed more than the lag
-            return predecessorTask.getEarlyStart();
-         }
-
-         // We still need to account for some or all of the lag
-         Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
-         return addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
-      }
-
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // successor not finished
-         double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-         if (lagDurationInHours <= 0.0)
-         {
-            // We have no positive lag
-            return predecessorTask.getEarlyStart();
-         }
-
-         double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-         if (actualDurationInHours >= lagDurationInHours)
-         {
-            // We have progressed more than the lag
-            return predecessorTask.getEarlyStart();
-         }
-
-         // We still need to account for some or all of the lag
-         Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
-         return addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
-      }
-
-      // successor finished
-      if (relation.getLag().getDuration() == 0)
-      {
-         return predecessorTask.getEarlyStart();
-      }
-
-      if (relation.getLag().getDuration() > 0)
-      {
-         return predecessorTask.getEarlyStart();
-      }
-
-      return predecessorTask.getEarlyStart();
-   }
-
-   /**
-    * Calculate the early start for the successor task in a finish-finish relationship.
-    *
-    * @param relation relationship between two tasks
-    * @return calculated early start date
-    */
-   private LocalDateTime calculateEarlyStartForFinishFinish(Relation relation)
-   {
-      Task predecessorTask = relation.getPredecessorTask();
-      Task successorTask = relation.getSuccessorTask();
-
-      if (predecessorTask.getActualStart() == null)
-      {
-         // Predecessor not started
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-            }
-
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-            }
-
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-         }
-
-         return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-      }
-
-      // Predecessor started
-      if (predecessorTask.getActualFinish() != null)
-      {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0.0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getActualFinish());
-            }
-
-            if (relation.getLag().getDuration() > 0.0)
-            {
-               double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-               double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-               if (lagDurationInHours > actualDurationInHours)
-               {
-                  return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getActualFinish()));
-               }
-
-               return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, addLag(relation, predecessorTask.getEarlyFinish())));
-            }
-
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, addLag(relation, predecessorTask.getEarlyFinish())));
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0.0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getActualFinish());
-            }
-
-            if (relation.getLag().getDuration() > 0.0)
-            {
-               return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getActualFinish()));
-            }
-
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getActualFinish()));
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0.0)
-         {
-            return predecessorTask.getEarlyFinish();
-         }
-
-         if (relation.getLag().getDuration() > 0.0)
-         {
-            return predecessorTask.getEarlyFinish();
-         }
-
-         return predecessorTask.getEarlyFinish();
-      }
-
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
-      {
-         // Successor not started
-         if (relation.getLag().getDuration() == 0.0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0.0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-         }
-
-         return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-      }
-
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // successor not finished
-         if (relation.getLag().getDuration() == 0.0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0.0)
-         {
-            return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-         }
-
-         return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-      }
-
-      // successor finished
-      if (relation.getLag().getDuration() == 0.0)
-      {
-         return getEarlyStartFromEarlyFinish(successorTask, predecessorTask.getEarlyFinish());
-      }
-
-      if (relation.getLag().getDuration() > 0.0)
-      {
-         return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-      }
-
-      return getEarlyStartFromEarlyFinish(successorTask, addLag(relation, predecessorTask.getEarlyFinish()));
-   }
-
-   /**
-    * Calculate the early start for the successor task in a start-finish relationship.
-    *
-    * @param relation relationship between two tasks
-    * @return calculated early start date
-    */
-   private LocalDateTime calculateEarlyStartForStartFinish(Relation relation)
    {
       Task predecessorTask = relation.getPredecessorTask();
       Task successorTask = relation.getSuccessorTask();
@@ -1414,11 +1133,18 @@ public class PrimaveraScheduler implements Scheduler
             // Successor not started
             if (relation.getLag().getDuration() == 0)
             {
-               earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+               earlyStart = predecessorTask.getEarlyFinish();
             }
             else
             {
-               earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+               if (relation.getLag().getDuration() > 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+               }
             }
          }
          else
@@ -1427,15 +1153,20 @@ public class PrimaveraScheduler implements Scheduler
             if (successorTask.getActualFinish() == null)
             {
                // successor not finished
-               if (relation.getLag().getDuration() <= 0)
+               if (relation.getLag().getDuration() == 0)
                {
-                  LocalDateTime earlyFinish = getDateFromStartAndDuration(successorTask, successorTask.getActualStart());
-                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
                }
                else
                {
-                  LocalDateTime earlyFinish = addLag(relation, predecessorTask.getEarlyStart());
-                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
                }
             }
             else
@@ -1443,11 +1174,18 @@ public class PrimaveraScheduler implements Scheduler
                // successor finished
                if (relation.getLag().getDuration() == 0)
                {
-                  earlyStart = predecessorTask.getEarlyStart();
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
                }
                else
                {
-                  earlyStart = addLag(relation, predecessorTask.getEarlyStart());
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
                }
             }
          }
@@ -1463,11 +1201,28 @@ public class PrimaveraScheduler implements Scheduler
                // Successor not started
                if (relation.getLag().getDuration() == 0)
                {
-                  earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+                  earlyStart = predecessorTask.getEarlyFinish();
                }
                else
                {
-                  earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                     double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                     if (lagDurationInHours > actualLagDurationInHours)
+                     {
+                        Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish(), remainingLag);
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                  }
+                  else
+                  {
+                     earlyStart = predecessorTask.getEarlyFinish();
+                  }
                }
             }
             else
@@ -1476,13 +1231,695 @@ public class PrimaveraScheduler implements Scheduler
                if (successorTask.getActualFinish() == null)
                {
                   // successor not finished
-                  double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = predecessorTask.getEarlyFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                        double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                        if (lagDurationInHours > actualLagDurationInHours)
+                        {
+                           Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                           earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish(), remainingLag);
+                        }
+                        else
+                        {
+                           earlyStart = predecessorTask.getEarlyFinish();
+                        }
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = predecessorTask.getEarlyFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                  }
+               }
+            }
+         }
+         else
+         {
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                     }
+                     else
+                     {
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                     }
+                     else
+                     {
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                     }
+                  }
+               }
+            }
+         }
+      }
+
+      return earlyStart;
+   }
+
+   /**
+    * Calculate the early start for the successor task in a start-start relationship.
+    *
+    * @param relation relationship between two tasks
+    * @return calculated early start date
+    */
+   private LocalDateTime calculateEarlyStartForStartStart(Relation relation)
+   {
+      Task predecessorTask = relation.getPredecessorTask();
+      Task successorTask = relation.getSuccessorTask();
+      LocalDateTime earlyStart;
+
+      if (predecessorTask.getActualStart() == null)
+      {
+         // Predecessor not started
+         if (successorTask.getActualStart() == null)
+         {
+            // Successor not started
+            if (relation.getLag().getDuration() == 0)
+            {
+               // why adjust the next work start with the lag calendar? not sure, but it seems to work ;-)
+               earlyStart = m_dateCalculator.getLagCalendar(relation).getNextWorkStart(predecessorTask.getEarlyStart());
+            }
+            else
+            {
+               if (relation.getLag().getDuration() > 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+               else
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+            }
+         }
+         else
+         {
+            // successor started
+            if (successorTask.getActualFinish() == null)
+            {
+               // successor not finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+                  }
+               }
+            }
+            else
+            {
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+                  }
+               }
+            }
+         }
+      }
+      else
+      {
+         // Predecessor started
+         if (predecessorTask.getActualFinish() != null)
+         {
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getActualStart());
+                  if (earlyStart.isBefore(m_dataDate))
+                  {
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getActualStart());
+                     if (earlyStart.isBefore(m_dataDate))
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                  }
+                  else
+                  {
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getActualStart());
+                     if (!earlyStart.isAfter(m_dataDate))
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getActualStart());
+                        if (earlyStart.isBefore(m_dataDate))
+                        {
+                           earlyStart = predecessorTask.getEarlyStart();
+                        }
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                  }
+               }
+            }
+         }
+         else
+         {
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+               double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+
+               if (actualDurationInHours == 0 || lagDurationInHours <= 0.0)
+               {
+                  // We have a milestone, or we have no positive lag
+                  earlyStart = predecessorTask.getEarlyStart();
+               }
+               else
+               {
+                  if (actualDurationInHours >= lagDurationInHours)
+                  {
+                     // We have progressed more than the lag
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+                  else
+                  {
+                     // We still need to account for some or all of the lag
+                     Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                  if (lagDurationInHours <= 0.0)
+                  {
+                     // We have no positive lag
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+                  else
+                  {
+                     double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                     if (actualDurationInHours >= lagDurationInHours)
+                     {
+                        // We have progressed more than the lag
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                     else
+                     {
+                        // We still need to account for some or all of the lag
+                        Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
+                        earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     earlyStart = predecessorTask.getEarlyStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyStart();
+                     }
+                  }
+               }
+            }
+         }
+      }
+
+      return earlyStart;
+   }
+
+   /**
+    * Calculate the early start for the successor task in a finish-finish relationship.
+    *
+    * @param relation relationship between two tasks
+    * @return calculated early start date
+    */
+   private DrivingRelation calculateEarlyStartForFinishFinish(Relation relation)
+   {
+      Task predecessorTask = relation.getPredecessorTask();
+      Task successorTask = relation.getSuccessorTask();
+      LocalDateTime earlyStart;
+      LocalDateTime appliedEarlyFinish = null;
+
+      if (predecessorTask.getActualStart() == null)
+      {
+         // Predecessor not started
+         if (successorTask.getActualStart() == null)
+         {
+            // Successor not started
+            if (relation.getLag().getDuration() == 0)
+            {
+               appliedEarlyFinish = predecessorTask.getEarlyFinish();
+               if (!isWorkingTime(successorTask, appliedEarlyFinish))
+               {
+                  appliedEarlyFinish = getEquivalentNextWorkStart(successorTask, appliedEarlyFinish);
+               }
+               earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+            }
+            else
+            {
+               if (relation.getLag().getDuration() > 0)
+               {
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+               }
+               else
+               {
+                  appliedEarlyFinish = m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish());
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, appliedEarlyFinish);
+               }
+            }
+         }
+         else
+         {
+            // successor started
+            if (successorTask.getActualFinish() == null)
+            {
+               // successor not finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+                  else
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+               }
+            }
+            else
+            {
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+                  else
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+               }
+            }
+         }
+      }
+      else
+      {
+         // Predecessor started
+         if (predecessorTask.getActualFinish() != null)
+         {
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0.0)
+               {
+                  // P6 carries an unfinished predecessor's dates through a completed activity (retained logic):
+                  // the predecessor's early finish holds them, its actual finish does not.
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0.0)
+                  {
+                     double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                     double actualDurationInHours = predecessorTask.getActualDuration().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+                     if (lagDurationInHours > actualDurationInHours)
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getActualFinish()));
+                     }
+                     else
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish())));
+                     }
+                  }
+                  else
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish())));
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0.0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getActualFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0.0)
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getActualFinish()));
+                     }
+                     else
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getActualFinish()));
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0.0)
+                  {
+                     earlyStart = predecessorTask.getEarlyFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0.0)
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                     else
+                     {
+                        earlyStart = predecessorTask.getEarlyFinish();
+                     }
+                  }
+               }
+            }
+         }
+         else
+         {
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0.0)
+               {
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0.0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+                  else
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0.0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0.0)
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                     }
+                     else
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0.0)
+                  {
+                     earlyStart = getDateFromFinishAndRemainingDuration(successorTask, predecessorTask.getEarlyFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0.0)
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                     }
+                     else
+                     {
+                        earlyStart = getDateFromFinishAndRemainingDuration(successorTask, m_dateCalculator.addLag(relation, predecessorTask.getEarlyFinish()));
+                     }
+                  }
+               }
+            }
+         }
+      }
+
+      return new DrivingRelation(relation, earlyStart, appliedEarlyFinish);
+   }
+
+   /**
+    * Calculate the early start for the successor task in a start-finish relationship.
+    *
+    * @param relation relationship between two tasks
+    * @return calculated early start date
+    */
+   private DrivingRelation calculateEarlyStartForStartFinish(Relation relation)
+   {
+      Task predecessorTask = relation.getPredecessorTask();
+      Task successorTask = relation.getSuccessorTask();
+      LocalDateTime earlyStart;
+      LocalDateTime appliedEarlyFinish = null;
+
+      if (predecessorTask.getActualStart() == null)
+      {
+         // Predecessor not started
+         if (successorTask.getActualStart() == null)
+         {
+            // Successor not started
+            if (relation.getLag().getDuration() == 0)
+            {
+               earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+            }
+            else
+            {
+               earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+               if (earlyStart.isAfter(m_dataDate))
+               {
+                  appliedEarlyFinish = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+            }
+         }
+         else
+         {
+            // successor started
+            if (successorTask.getActualFinish() == null)
+            {
+               // successor not finished
+               if (relation.getLag().getDuration() <= 0)
+               {
+                  LocalDateTime earlyFinish = getDateFromStartAndDuration(successorTask, successorTask.getActualStart());
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
+               }
+               else
+               {
+                  LocalDateTime earlyFinish = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+                  earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
+               }
+            }
+            else
+            {
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = predecessorTask.getEarlyStart();
+               }
+               else
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
+               }
+            }
+         }
+      }
+      else
+      {
+         // Predecessor started
+         if (predecessorTask.getActualFinish() != null)
+         {
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+               }
+               else
+               {
+                  earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
                   double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
 
                   if (lagDurationInHours > actualLagDurationInHours)
                   {
                      Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                     LocalDateTime earlyFinish = addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
+                     LocalDateTime earlyFinish = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
                      earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
                   }
                   else
@@ -1499,7 +1936,7 @@ public class PrimaveraScheduler implements Scheduler
                   }
                   else
                   {
-                     earlyStart = addLag(relation, predecessorTask.getEarlyStart());
+                     earlyStart = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart());
                      if (earlyStart.isAfter(m_dataDate))
                      {
                         earlyStart = m_dataDate;
@@ -1516,7 +1953,7 @@ public class PrimaveraScheduler implements Scheduler
                // Successor not started
                if (relation.getLag().getDuration() == 0)
                {
-                  earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+                  earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
                   if (earlyStart.isAfter(m_dataDate))
                   {
                      earlyStart = m_dataDate;
@@ -1524,7 +1961,7 @@ public class PrimaveraScheduler implements Scheduler
                }
                else
                {
-                  earlyStart = addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
+                  earlyStart = m_dateCalculator.addLag(relation, getDateFromFinishAndDuration(successorTask, predecessorTask.getEarlyStart()));
                   if (earlyStart.isAfter(m_dataDate))
                   {
                      earlyStart = m_dataDate;
@@ -1537,13 +1974,13 @@ public class PrimaveraScheduler implements Scheduler
                if (successorTask.getActualFinish() == null)
                {
                   // successor not finished
-                  double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
+                  double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
                   double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
 
                   if (lagDurationInHours > actualLagDurationInHours)
                   {
                      Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                     LocalDateTime earlyFinish = addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
+                     LocalDateTime earlyFinish = m_dateCalculator.addLag(relation, predecessorTask.getEarlyStart(), remainingLag);
                      earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
                   }
                   else
@@ -1568,25 +2005,7 @@ public class PrimaveraScheduler implements Scheduler
          }
       }
 
-      return earlyStart;
-   }
-
-   /**
-    * Calculate the early start date from an early finish date and ensure this is at
-    * or after the project start date.
-    *
-    * @param successorTask successor task
-    * @param earlyFinish early finish date
-    * @return early start date
-    */
-   private LocalDateTime getEarlyStartFromEarlyFinish(Task successorTask, LocalDateTime earlyFinish)
-   {
-      LocalDateTime earlyStart = getDateFromFinishAndRemainingDuration(successorTask, earlyFinish);
-      if (earlyStart.isBefore(m_projectStartDate))
-      {
-         return m_projectStartDate;
-      }
-      return earlyStart;
+      return new DrivingRelation(relation, earlyStart, appliedEarlyFinish);
    }
 
    /**
@@ -1597,32 +2016,26 @@ public class PrimaveraScheduler implements Scheduler
     */
    private DrivingRelation calculateLateFinish(Relation relation)
    {
-      LocalDateTime date;
-
       switch (relation.getType())
       {
          case START_START:
          {
-            date = adjustLateFinish(relation, calculateLateFinishForStartStart(relation));
-            break;
+            return calculateLateFinishForStartStart(relation);
          }
 
          case FINISH_FINISH:
          {
-            date = adjustLateFinish(relation, calculateLateFinishForFinishFinish(relation));
-            break;
+            return calculateLateFinishForFinishFinish(relation);
          }
 
          case START_FINISH:
          {
-            date = adjustLateFinish(relation, calculateLateFinishForStartFinish(relation));
-            break;
+            return calculateLateFinishForStartFinish(relation);
          }
 
          case FINISH_START:
          {
-            date = adjustLateFinish(relation, calculateLateFinishForFinishStart(relation));
-            break;
+            return calculateLateFinishForFinishStart(relation);
          }
 
          default:
@@ -1630,8 +2043,6 @@ public class PrimaveraScheduler implements Scheduler
             throw new UnsupportedOperationException();
          }
       }
-
-      return new DrivingRelation(relation, date);
    }
 
    /**
@@ -1643,10 +2054,10 @@ public class PrimaveraScheduler implements Scheduler
     */
    private LocalDateTime adjustLateFinish(Relation relation, LocalDateTime lateFinish)
    {
-      if (lateFinish.isAfter(m_projectFinishDate))
+      if (lateFinish.isAfter(m_backwardPassFinishDate))
       {
          // If we're between working periods, move back to the last work finish
-         lateFinish = getEquivalentPreviousWorkFinish(relation.getPredecessorTask(), m_projectFinishDate);
+         lateFinish = getEquivalentPreviousWorkFinish(relation.getPredecessorTask(), m_backwardPassFinishDate);
       }
 
       return lateFinish;
@@ -1658,13 +2069,14 @@ public class PrimaveraScheduler implements Scheduler
     * @param relation relationship between two tasks
     * @return calculated late finish date
     */
-   private LocalDateTime calculateLateFinishForStartStart(Relation relation)
+   private DrivingRelation calculateLateFinishForStartStart(Relation relation)
    {
       Task predecessorTask = relation.getPredecessorTask();
       Task successorTask = relation.getSuccessorTask();
       LocalDateTime lateFinish = null;
 
       LocalDateTime lateStart;
+      LocalDateTime appliedLateStart = null;
 
       if (predecessorTask.getActualStart() == null)
       {
@@ -1672,30 +2084,31 @@ public class PrimaveraScheduler implements Scheduler
          if (successorTask.getActualStart() == null)
          {
             // Successor not started
-
             if (relation.getLag().getDuration() == 0)
             {
-               lateStart = getNextWorkStart(predecessorTask, successorTask.getLateStart());
-               // Sometimes this - why?
-               //lateStart = predecessorTask.getEffectiveCalendar().getPreviousWorkFinish(successorTask.getLateStart());
-               lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
-
-               // Hmmm... dubious logic. Does this just work for indefensible-tedium or is this general?
-               if (successorTask.getSuccessors().isEmpty() && successorTask.getLateFinish().isBefore(lateFinish))
+               if (isWorkingTime(predecessorTask, successorTask.getLateStart()))
                {
-                  lateFinish = successorTask.getLateFinish();
+                  lateStart = successorTask.getLateStart();
                }
+               else
+               {
+                  lateStart = getNearestEquivalentDate(predecessorTask, successorTask.getLateStart());
+               }
+
+               appliedLateStart = lateStart;
+               lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
             }
             else
             {
                if (relation.getLag().getDuration() > 0)
                {
-                  lateStart = getNextWorkStart(predecessorTask, removeLag(relation, successorTask.getLateStart()));
+                  lateStart = getNextWorkStart(predecessorTask, m_dateCalculator.removeLag(relation, successorTask.getLateStart()));
                   lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
                }
                else
                {
-                  lateStart = getNextWorkStart(predecessorTask, removeLag(relation, successorTask.getLateStart()));
+                  appliedLateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  lateStart = getNextWorkStart(predecessorTask, appliedLateStart);
                   lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
                }
             }
@@ -1703,22 +2116,22 @@ public class PrimaveraScheduler implements Scheduler
          else
          {
             // successor started
-            if (successorTask.getActualFinish() == null)
+            if (!isComplete(successorTask))
             {
                // successor not finished
                if (relation.getLag().getDuration() == 0)
                {
-                  lateStart = removeLag(relation, successorTask.getLateStart());
+                  lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                }
                else
                {
                   if (relation.getLag().getDuration() > 0)
                   {
-                     lateStart = removeLag(relation, successorTask.getLateStart());
+                     lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                   }
                   else
                   {
-                     lateStart = removeLag(relation, successorTask.getLateStart());
+                     lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                   }
                }
             }
@@ -1727,17 +2140,18 @@ public class PrimaveraScheduler implements Scheduler
                // successor finished
                if (relation.getLag().getDuration() == 0)
                {
-                  lateStart = removeLag(relation, successorTask.getLateStart());
+                  //appliedLateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                }
                else
                {
                   if (relation.getLag().getDuration() > 0)
                   {
-                     lateStart = removeLag(relation, successorTask.getLateStart());
+                     lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                   }
                   else
                   {
-                     lateStart = removeLag(relation, successorTask.getLateStart());
+                     lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                   }
                }
             }
@@ -1746,7 +2160,7 @@ public class PrimaveraScheduler implements Scheduler
       else
       {
          // Predecessor Started
-         if (predecessorTask.getActualFinish() != null)
+         if (isComplete(predecessorTask))
          {
             // Predecessor finished
             if (successorTask.getActualStart() == null)
@@ -1754,19 +2168,20 @@ public class PrimaveraScheduler implements Scheduler
                // Successor not started
                if (relation.getLag().getDuration() == 0)
                {
+                  // appliedLateStart = successorTask.getLateStart();
                   lateStart = successorTask.getLateStart();
                }
                else
                {
                   if (relation.getLag().getDuration() > 0)
                   {
-                     double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
+                     double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
                      double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
 
                      if (lagDurationInHours > actualLagDurationInHours)
                      {
                         Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                        lateStart = removeLag(relation, successorTask.getLateStart(), remainingLag);
+                        lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
                      }
                      else
                      {
@@ -1782,7 +2197,7 @@ public class PrimaveraScheduler implements Scheduler
             else
             {
                // successor started
-               if (successorTask.getActualFinish() == null)
+               if (!isComplete(successorTask))
                {
                   // successor not finished
                   if (relation.getLag().getDuration() == 0)
@@ -1812,13 +2227,13 @@ public class PrimaveraScheduler implements Scheduler
                   {
                      if (relation.getLag().getDuration() > 0)
                      {
-                        double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
+                        double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
                         double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
 
                         if (lagDurationInHours > actualLagDurationInHours)
                         {
                            Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                           lateStart = removeLag(relation, successorTask.getLateStart(), remainingLag);
+                           lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
                         }
                         else
                         {
@@ -1857,7 +2272,7 @@ public class PrimaveraScheduler implements Scheduler
                      else
                      {
                         Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
-                        lateStart = removeLag(relation, successorTask.getLateStart(), remainingLag);
+                        lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
                      }
                   }
                   else
@@ -1869,7 +2284,7 @@ public class PrimaveraScheduler implements Scheduler
             else
             {
                // successor started
-               if (successorTask.getActualFinish() == null)
+               if (!isComplete(successorTask))
                {
                   // successor not finished
                   if (relation.getLag().getDuration() == 0)
@@ -1885,12 +2300,13 @@ public class PrimaveraScheduler implements Scheduler
 
                         if (actualDurationInHours >= lagDurationInHours)
                         {
+                           appliedLateStart = successorTask.getLateStart();
                            lateStart = successorTask.getLateStart();
                         }
                         else
                         {
                            Duration remainingLag = Duration.getInstance(lagDurationInHours - actualDurationInHours, TimeUnit.HOURS);
-                           lateStart = removeLag(relation, successorTask.getLateStart(), remainingLag);
+                           lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
                         }
                      }
                      else
@@ -1904,12 +2320,14 @@ public class PrimaveraScheduler implements Scheduler
                   // successor finished
                   if (relation.getLag().getDuration() == 0)
                   {
+                     appliedLateStart = successorTask.getLateStart();
                      lateStart = successorTask.getLateStart();
                   }
                   else
                   {
                      if (relation.getLag().getDuration() > 0)
                      {
+                        appliedLateStart = successorTask.getLateStart();
                         lateStart = successorTask.getLateStart();
                      }
                      else
@@ -1927,7 +2345,24 @@ public class PrimaveraScheduler implements Scheduler
          lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
       }
 
-      return lateFinish;
+      return new DrivingRelation(relation, appliedLateStart, lateFinish);
+   }
+
+   /**
+    * Returns true if an activity is complete.
+    *
+    * @param task  target activity
+    * @return true if the activity is complete
+    */
+   private boolean isComplete(Task task)
+   {
+      if (task.getActualFinish() != null)
+      {
+         return true;
+      }
+
+      ActivityType type = task.getActivityType();
+      return type != ActivityType.START_MILESTONE && type != ActivityType.FINISH_MILESTONE && task.getRemainingDuration().getDuration() == 0;
    }
 
    /**
@@ -1936,10 +2371,11 @@ public class PrimaveraScheduler implements Scheduler
     * @param relation relationship between two tasks
     * @return calculated late finish date
     */
-   private LocalDateTime calculateLateFinishForFinishFinish(Relation relation)
+   private DrivingRelation calculateLateFinishForFinishFinish(Relation relation)
    {
       Task predecessorTask = relation.getPredecessorTask();
       Task successorTask = relation.getSuccessorTask();
+      LocalDateTime lateFinish;
 
       if (predecessorTask.getActualStart() == null)
       {
@@ -1949,162 +2385,221 @@ public class PrimaveraScheduler implements Scheduler
             // Successor not started
             if (relation.getLag().getDuration() == 0)
             {
-               return removeLag(relation, successorTask.getLateFinish());
+               lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, successorTask.getLateFinish());
+               if (relation.getLag().getDuration() > 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+               }
+               else
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+               }
             }
-
-            return removeLag(relation, successorTask.getLateFinish());
          }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
+         else
          {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
+            // successor started
+            if (successorTask.getActualFinish() == null)
             {
-               return removeLag(relation, successorTask.getLateFinish());
+               // successor not finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+               }
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, successorTask.getLateFinish());
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+               }
             }
-
-            return removeLag(relation, successorTask.getLateFinish());
          }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         return removeLag(relation, successorTask.getLateFinish());
       }
-      // Predecessor Started
-      if (predecessorTask.getActualFinish() != null)
+      else
       {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
+         // Predecessor Started
+         if (predecessorTask.getActualFinish() != null)
          {
-            if (relation.getLag().getDuration() == 0)
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
             {
-               return successorTask.getLateFinish();
-            }
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = successorTask.getLateFinish();
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     // Successor not started
+                     double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                     double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
 
-            if (relation.getLag().getDuration() > 0)
+                     if (lagDurationInHours > actualLagDurationInHours)
+                     {
+                        Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish(), remainingLag);
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                  }
+                  else
+                  {
+                     lateFinish = successorTask.getLateFinish();
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                        double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+
+                        if (lagDurationInHours > actualLagDurationInHours)
+                        {
+                           Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish(), remainingLag);
+                        }
+                        else
+                        {
+                           lateFinish = successorTask.getLateFinish();
+                        }
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                  }
+               }
+            }
+         }
+         else
+         {
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
             {
                // Successor not started
-               double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
-               double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-               if (lagDurationInHours > actualLagDurationInHours)
+               if (relation.getLag().getDuration() == 0)
                {
-                  Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                  return removeLag(relation, successorTask.getLateFinish(), remainingLag);
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
                }
-
-               return successorTask.getLateFinish();
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+               }
             }
-
-            return successorTask.getLateFinish();
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
+            else
             {
-               return successorTask.getLateFinish();
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                     }
+                     else
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                     }
+                     else
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                     }
+                  }
+               }
             }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return successorTask.getLateFinish();
-            }
-
-            return successorTask.getLateFinish();
          }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return successorTask.getLateFinish();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
-            double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-            if (lagDurationInHours > actualLagDurationInHours)
-            {
-               Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-               return removeLag(relation, successorTask.getLateFinish(), remainingLag);
-            }
-
-            return successorTask.getLateFinish();
-         }
-
-         return successorTask.getLateFinish();
       }
 
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
-      {
-         // Successor not started
-         if (relation.getLag().getDuration() == 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         return removeLag(relation, successorTask.getLateFinish());
-      }
-
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // successor not finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, successorTask.getLateFinish());
-         }
-
-         return removeLag(relation, successorTask.getLateFinish());
-      }
-
-      // successor finished
-      if (relation.getLag().getDuration() == 0)
-      {
-         return removeLag(relation, successorTask.getLateFinish());
-      }
-
-      if (relation.getLag().getDuration() > 0)
-      {
-         return removeLag(relation, successorTask.getLateFinish());
-      }
-
-      return removeLag(relation, successorTask.getLateFinish());
+      return new DrivingRelation(relation, null, lateFinish);
    }
 
    /**
@@ -2113,10 +2608,12 @@ public class PrimaveraScheduler implements Scheduler
     * @param relation relationship between two tasks
     * @return calculated late finish date
     */
-   private LocalDateTime calculateLateFinishForStartFinish(Relation relation)
+   private DrivingRelation calculateLateFinishForStartFinish(Relation relation)
    {
       Task predecessorTask = relation.getPredecessorTask();
       Task successorTask = relation.getSuccessorTask();
+      LocalDateTime lateFinish;
+      LocalDateTime lateStart = null;
 
       if (predecessorTask.getActualStart() == null)
       {
@@ -2126,154 +2623,213 @@ public class PrimaveraScheduler implements Scheduler
             // Successor not started
             if (relation.getLag().getDuration() == 0)
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               if (relation.getLag().getDuration() > 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               }
+               else
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               }
             }
-
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
          }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
+         else
          {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
+            // successor started
+            if (successorTask.getActualFinish() == null)
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // successor not finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateStart = successorTask.getLateFinish();
+                  lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, lateStart));
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+                  else
+                  {
+                     lateStart = m_dateCalculator.removeLag(relation, successorTask.getLateFinish());
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+               }
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+               }
             }
-
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
          }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
-         }
-
-         return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
       }
-
-      // Predecessor Started
-      if (predecessorTask.getActualFinish() != null)
+      else
       {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
+         // Predecessor Started
+         if (predecessorTask.getActualFinish() != null)
          {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+               }
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                     }
+                     else
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateFinish();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateFinish();
+                     }
+                  }
+               }
             }
-
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
          }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
+         else
          {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateStart = successorTask.getLateFinish();
+                     lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, lateStart);
+                  }
+                  else
+                  {
+                     lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+                  }
+               }
             }
-
-            if (relation.getLag().getDuration() > 0)
+            else
             {
-               return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // successor not finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                     }
+                     else
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
+                        double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+
+                        if (lagDurationInHours > actualLagDurationInHours)
+                        {
+                           Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                           lateFinish = m_dateCalculator.removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()), remainingLag);
+                        }
+                        else
+                        {
+                           lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+                        }
+                     }
+                     else
+                     {
+                        lateFinish = getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+                     }
+                  }
+               }
             }
-
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
          }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return successorTask.getLateFinish();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return successorTask.getLateFinish();
-         }
-
-         return successorTask.getLateFinish();
       }
 
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
-      {
-         // Successor not started
-         if (relation.getLag().getDuration() == 0)
-         {
-            return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
-         }
-
-         return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
-      }
-
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // successor not finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
-         }
-
-         return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()));
-      }
-
-      // successor finished
-      if (relation.getLag().getDuration() == 0)
-      {
-         return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
-      }
-
-      if (relation.getLag().getDuration() > 0)
-      {
-         double actualLagDurationInHours = predecessorTask.getActualStart().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualStart(), m_dataDate, TimeUnit.HOURS).getDuration();
-         double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-         if (lagDurationInHours > actualLagDurationInHours)
-         {
-            Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-            return removeLag(relation, getDateFromStartAndDuration(predecessorTask, successorTask.getLateFinish()), remainingLag);
-         }
-
-         return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
-      }
-
-      return getDateFromStartAndRemainingDuration(predecessorTask, successorTask.getLateFinish());
+      return new DrivingRelation(relation, lateStart, lateFinish);
    }
 
    /**
@@ -2282,10 +2838,11 @@ public class PrimaveraScheduler implements Scheduler
     * @param relation relationship between two tasks
     * @return calculated late finish date
     */
-   private LocalDateTime calculateLateFinishForFinishStart(Relation relation)
+   private DrivingRelation calculateLateFinishForFinishStart(Relation relation)
    {
       Task predecessorTask = relation.getPredecessorTask();
       Task successorTask = relation.getSuccessorTask();
+      LocalDateTime lateFinish;
 
       if (predecessorTask.getActualStart() == null)
       {
@@ -2295,247 +2852,262 @@ public class PrimaveraScheduler implements Scheduler
             // Successor not started
             if (relation.getLag().getDuration() == 0)
             {
-               return removeLag(relation, successorTask.getLateStart());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return removeLag(relation, successorTask.getLateStart());
-            }
-
-            return removeLag(relation, successorTask.getLateStart());
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // successor not finished
-            if (relation.getLag().getDuration() == 0)
-            {
-               return removeLag(relation, successorTask.getLateStart());
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               return removeLag(relation, successorTask.getLateStart());
-            }
-
-            return removeLag(relation, successorTask.getLateStart());
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return successorTask.getLateStart();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return successorTask.getLateStart();
-         }
-
-         return successorTask.getLateStart();
-      }
-
-      // Predecessor Started
-      if (predecessorTask.getActualFinish() != null)
-      {
-         // Predecessor finished
-         if (successorTask.getActualStart() == null)
-         {
-            // Successor not started
-            if (relation.getLag().getDuration() == 0)
-            {
-               return successorTask.getLateStart();
-            }
-
-            if (relation.getLag().getDuration() > 0.0)
-            {
-               double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
-               double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-               if (lagDurationInHours > actualLagDurationInHours)
+               lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+               if (!isWorkingTime(predecessorTask, lateFinish))
                {
-                  Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-                  return removeLag(relation, successorTask.getLateStart(), remainingLag);
+                  lateFinish = getEquivalentPreviousWorkFinish(predecessorTask, lateFinish);
                }
-
-               return successorTask.getLateStart();
             }
-
-            return successorTask.getLateStart();
-         }
-
-         // successor started
-         if (successorTask.getActualFinish() == null)
-         {
-            // check for actual progress
-            if (relation.getLag().getDuration() == 0)
+            else
             {
-               return successorTask.getLateStart();
-            }
-
-            if (relation.getLag().getDuration() > 0)
-            {
-               if (successorTask.getActualDuration().getDuration() == 0.0)
+               if (relation.getLag().getDuration() > 0)
                {
-                  return removeLag(relation, successorTask.getLateStart());
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
                }
-
-               return successorTask.getLateStart();
+               else
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+               }
             }
-
-            if (successorTask.getActualDuration().getDuration() == 0.0)
+         }
+         else
+         {
+            // successor started
+            if (successorTask.getActualFinish() == null)
             {
-               return removeLag(relation, successorTask.getLateStart());
+               // successor not finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  }
+               }
             }
-
-            return successorTask.getLateStart();
-         }
-
-         // successor finished
-         if (relation.getLag().getDuration() == 0)
-         {
-            return successorTask.getLateStart();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
-            double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
-
-            if (lagDurationInHours > actualLagDurationInHours)
+            else
             {
-               Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
-               return removeLag(relation, successorTask.getLateStart(), remainingLag);
+               // successor finished
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = successorTask.getLateStart();
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+                  else
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+               }
             }
-
-            return successorTask.getLateStart();
          }
-
-         return successorTask.getLateStart();
       }
-
-      // Predecessor not finished
-      if (successorTask.getActualStart() == null)
+      else
       {
-         // Successor not started
-         if (relation.getLag().getDuration() == 0)
+         // Predecessor Started
+         if (predecessorTask.getActualFinish() != null)
          {
-            return removeLag(relation, successorTask.getLateStart());
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            return removeLag(relation, successorTask.getLateStart());
-         }
-
-         return removeLag(relation, successorTask.getLateStart());
-      }
-      // successor started
-      if (successorTask.getActualFinish() == null)
-      {
-         // check for actual progress
-         if (relation.getLag().getDuration() == 0)
-         {
-            if (successorTask.getActualDuration().getDuration() == 0.0)
+            // Predecessor finished
+            if (successorTask.getActualStart() == null)
             {
-               return removeLag(relation, successorTask.getLateStart());
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = successorTask.getLateStart();
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0.0)
+                  {
+                     double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                     double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+
+                     if (lagDurationInHours > actualLagDurationInHours)
+                     {
+                        Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateStart();
+                     }
+                  }
+                  else
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+               }
             }
-
-            return successorTask.getLateStart();
-         }
-
-         if (relation.getLag().getDuration() > 0)
-         {
-            if (successorTask.getActualDuration().getDuration() == 0.0)
+            else
             {
-               return removeLag(relation, successorTask.getLateStart());
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // check for actual progress
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        if (successorTask.getActualDuration().getDuration() == 0.0)
+                        {
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                        else
+                        {
+                           lateFinish = successorTask.getLateStart();
+                        }
+                     }
+                     else
+                     {
+                        if (successorTask.getActualDuration().getDuration() == 0.0)
+                        {
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                        else
+                        {
+                           lateFinish = successorTask.getLateStart();
+                        }
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        double actualLagDurationInHours = predecessorTask.getActualFinish().isAfter(m_dataDate) ? 0 : m_dateCalculator.getLagCalendar(relation).getWork(predecessorTask.getActualFinish(), m_dataDate, TimeUnit.HOURS).getDuration();
+                        double lagDurationInHours = relation.getLag().convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+
+                        if (lagDurationInHours > actualLagDurationInHours)
+                        {
+                           Duration remainingLag = Duration.getInstance(lagDurationInHours - actualLagDurationInHours, TimeUnit.HOURS);
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart(), remainingLag);
+                        }
+                        else
+                        {
+                           lateFinish = successorTask.getLateStart();
+                        }
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateStart();
+                     }
+                  }
+               }
             }
-
-            return removeLag(relation, successorTask.getLateStart());
          }
-
-         if (successorTask.getActualDuration().getDuration() == 0.0)
+         else
          {
-            return removeLag(relation, successorTask.getLateStart());
+            // Predecessor not finished
+            if (successorTask.getActualStart() == null)
+            {
+               // Successor not started
+               if (relation.getLag().getDuration() == 0)
+               {
+                  lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+               }
+               else
+               {
+                  if (relation.getLag().getDuration() > 0)
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  }
+                  else
+                  {
+                     lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                  }
+               }
+            }
+            else
+            {
+               // successor started
+               if (successorTask.getActualFinish() == null)
+               {
+                  // check for actual progress
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     if (successorTask.getActualDuration().getDuration() == 0.0)
+                     {
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                     }
+                     else
+                     {
+                        lateFinish = successorTask.getLateStart();
+                     }
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        if (successorTask.getActualDuration().getDuration() == 0.0)
+                        {
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                        else
+                        {
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                     }
+                     else
+                     {
+                        if (successorTask.getActualDuration().getDuration() == 0.0)
+                        {
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                        else
+                        {
+                           // P6 removes a lead whatever the successor's progress
+                           lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                        }
+                     }
+                  }
+               }
+               else
+               {
+                  // successor finished
+                  if (relation.getLag().getDuration() == 0)
+                  {
+                     lateFinish = successorTask.getLateStart();
+                  }
+                  else
+                  {
+                     if (relation.getLag().getDuration() > 0)
+                     {
+                        lateFinish = successorTask.getLateStart();
+                     }
+                     else
+                     {
+                        // P6 removes the lead from a completed successor's late start, as it does for one not started
+                        lateFinish = m_dateCalculator.removeLag(relation, successorTask.getLateStart());
+                     }
+                  }
+               }
+            }
          }
-
-         return successorTask.getLateStart();
       }
 
-      // successor finished
-      if (relation.getLag().getDuration() == 0)
-      {
-         return successorTask.getLateStart();
-      }
-
-      if (relation.getLag().getDuration() > 0)
-      {
-         return successorTask.getLateStart();
-      }
-
-      return successorTask.getLateStart();
-   }
-
-   /**
-    * Retrieve the lag calendar to use when adding/removing lag.
-    *
-    * @param relation parent relation
-    * @return lag calendar
-    */
-   private ProjectCalendar getLagCalendar(Relation relation)
-   {
-      switch (m_file.getProjectProperties().getRelationshipLagCalendar())
-      {
-         case PREDECESSOR:
-         {
-            return relation.getPredecessorTask().getEffectiveCalendar();
-         }
-
-         case SUCCESSOR:
-         {
-            return relation.getSuccessorTask().getEffectiveCalendar();
-         }
-
-         case PROJECT_DEFAULT:
-         {
-            return m_file.getProjectProperties().getDefaultCalendar();
-         }
-
-         case TWENTY_FOUR_HOUR:
-         default:
-         {
-            return m_twentyFourHourCalendar;
-         }
-      }
-   }
-
-   /**
-    * Using the supplied calendar, add a duration to the supplied date.
-    *
-    * @param calendar parent calendar
-    * @param date date
-    * @param duration duration
-    * @return date plus duration
-    */
-   private LocalDateTime getDate(ProjectCalendar calendar, LocalDateTime date, Duration duration)
-   {
-      LocalDateTime result = calendar.getDate(date, duration);
-
-      // P6 appears to work to the nearest minute
-      if (result.getSecond() != 0)
-      {
-         boolean negativeDuration = duration.getDuration() < 0;
-         boolean roundUp = (negativeDuration && result.getSecond() > 30) || (!negativeDuration && result.getSecond() >= 30);
-         LocalTime newTime = LocalTime.of(result.getHour(), result.getMinute());
-         result = LocalDateTime.of(result.toLocalDate(), newTime);
-         if (roundUp)
-         {
-            result = result.plusMinutes(1);
-         }
-      }
-      return result;
+      return new DrivingRelation(relation, null, lateFinish);
    }
 
    /**
@@ -2560,7 +3132,7 @@ public class PrimaveraScheduler implements Scheduler
    {
       if (useTaskEffectiveCalendar(task))
       {
-         return getDate(task.getEffectiveCalendar(), date, task.getDuration());
+         return m_dateCalculator.getDate(task.getEffectiveCalendar(), date, task.getDuration());
       }
 
       return getDateFromStartAndWork(task, date);
@@ -2589,7 +3161,7 @@ public class PrimaveraScheduler implements Scheduler
    {
       if (useTaskEffectiveCalendar(task))
       {
-         return getDate(task.getEffectiveCalendar(), date, task.getDuration().negate());
+         return m_dateCalculator.getDate(task.getEffectiveCalendar(), date, task.getDuration().negate());
       }
 
       return getDateFromFinishAndWork(task, date);
@@ -2618,7 +3190,7 @@ public class PrimaveraScheduler implements Scheduler
    {
       if (useTaskEffectiveCalendar(task))
       {
-         return getDate(task.getEffectiveCalendar(), date, task.getRemainingDuration());
+         return m_dateCalculator.getDate(task.getEffectiveCalendar(), date, task.getRemainingDuration());
       }
 
       return getDateFromStartAndRemainingWork(task, date);
@@ -2647,7 +3219,7 @@ public class PrimaveraScheduler implements Scheduler
    {
       if (useTaskEffectiveCalendar(task))
       {
-         return getDate(task.getEffectiveCalendar(), date, task.getRemainingDuration().negate());
+         return m_dateCalculator.getDate(task.getEffectiveCalendar(), date, task.getRemainingDuration().negate());
       }
 
       return getDateFromFinishAndRemainingWork(task, date);
@@ -2663,72 +3235,6 @@ public class PrimaveraScheduler implements Scheduler
    private LocalDateTime getDateFromFinishAndRemainingWork(Task task, LocalDateTime date)
    {
       return getResourceAssignmentStream(task).map(r -> getDateFromWork(r, date, r.getRemainingWork().negate())).min(Comparator.naturalOrder()).orElseGet(null);
-   }
-
-   /**
-    * Add relation lag to a date.
-    *
-    * @param relation parent relation
-    * @param date date
-    * @return date plus lag
-    */
-   private LocalDateTime addLag(Relation relation, LocalDateTime date)
-   {
-      return addLag(relation, date, relation.getLag());
-   }
-
-   /**
-    * Add lag to a date.
-    *
-    * @param relation parent relation
-    * @param date date
-    * @param lag lag
-    * @return date plus lag
-    */
-   private LocalDateTime addLag(Relation relation, LocalDateTime date, Duration lag)
-   {
-      if (date == null)
-      {
-         return null;
-      }
-
-      LocalDateTime result = getDate(getLagCalendar(relation), date, lag);
-      if (lag.getDuration() < 0 && result.isBefore(m_dataDate))
-      {
-         result = m_dataDate;
-      }
-
-      return result;
-   }
-
-   /**
-    * Remove lag from a date.
-    *
-    * @param relation parent relation
-    * @param date date
-    * @return date minus relation lag
-    */
-   private LocalDateTime removeLag(Relation relation, LocalDateTime date)
-   {
-      return removeLag(relation, date, relation.getLag());
-   }
-
-   /**
-    * Remove lag from a date.
-    *
-    * @param relation parent relation
-    * @param date date
-    * @param lag lag
-    * @return date minus lag
-    */
-   private LocalDateTime removeLag(Relation relation, LocalDateTime date, Duration lag)
-   {
-      if (date == null)
-      {
-         return null;
-      }
-
-      return getDate(getLagCalendar(relation), date, lag.negate());
    }
 
    /**
@@ -2778,7 +3284,7 @@ public class PrimaveraScheduler implements Scheduler
       List<Relation> successors = task.getSuccessors().stream().filter(r -> isActivity(r.getSuccessorTask())).collect(Collectors.toList());
       if (successors.isEmpty())
       {
-         earlyFinish = m_projectFinishDate;
+         earlyFinish = getEquivalentPreviousWorkFinish(task, m_forwardPassFinishDate);
          earlyStart = getDateFromFinishAndRemainingDuration(task, earlyFinish);
       }
       else
@@ -2802,7 +3308,7 @@ public class PrimaveraScheduler implements Scheduler
       task.setEarlyStart(earlyStart);
       task.setEarlyFinish(earlyFinish);
       setRemainingEarlyDates(task);
-      task.setDuration(calculateAtCompletionDuration(task));
+      updateDurationsAndPercentComplete(task);
    }
 
    /**
@@ -2820,7 +3326,7 @@ public class PrimaveraScheduler implements Scheduler
       {
          case START_START:
          {
-            return removeLag(relation, successorTask.getEarlyStart());
+            return getEquivalentNextWorkStart(predecessorTask, m_dateCalculator.removeLag(relation, successorTask.getEarlyStart()));
          }
 
          case FINISH_START:
@@ -2831,18 +3337,23 @@ public class PrimaveraScheduler implements Scheduler
                if (successorTask.getActualStart() == null)
                {
                   // Successor not started
-                  return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+                  LocalDateTime earlyStart = m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+                  if (!isWorkingTime(predecessorTask, earlyStart))
+                  {
+                     earlyStart = getEquivalentNextWorkStart(predecessorTask, earlyStart);
+                  }
+                  return earlyStart;
                }
 
                // successor started
                if (successorTask.getActualFinish() == null)
                {
                   // successor not finished
-                  return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+                  return m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
                }
 
                // successor finished
-               return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+               return m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
             }
 
             // Predecessor Started
@@ -2852,18 +3363,18 @@ public class PrimaveraScheduler implements Scheduler
                if (successorTask.getActualStart() == null)
                {
                   // Successor not started
-                  return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+                  return m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
                }
 
                // successor started
                if (successorTask.getActualFinish() == null)
                {
                   // successor not finished
-                  return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+                  return m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
                }
 
                // successor finished
-               return removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
+               return m_dateCalculator.removeLag(relation, getDateFromFinishAndRemainingDuration(predecessorTask, successorTask.getEarlyStart()));
             }
 
             // Predecessor finished
@@ -2871,13 +3382,15 @@ public class PrimaveraScheduler implements Scheduler
             {
                // Successor not started
                return getEquivalentNextWorkStart(predecessorTask, m_dataDate);
+               // But sometimes...
+               // return m_dataDate;
             }
 
             // successor started
             if (successorTask.getActualFinish() == null)
             {
                // successor not finished
-               return getEquivalentNextWorkStart(predecessorTask, m_dataDate);
+               return m_dataDate;
             }
 
             // successor finished
@@ -2886,14 +3399,18 @@ public class PrimaveraScheduler implements Scheduler
 
          case FINISH_FINISH:
          {
-            LocalDateTime earlyFinish = removeLag(relation, successorTask.getEarlyFinish());
+            LocalDateTime earlyFinish = m_dateCalculator.removeLag(relation, successorTask.getEarlyFinish());
             return getDateFromFinishAndRemainingDuration(predecessorTask, earlyFinish);
+         }
+
+         case START_FINISH:
+         {
+            return getEquivalentNextWorkStart(predecessorTask, m_dateCalculator.removeLag(relation, successorTask.getEarlyFinish()));
          }
 
          default:
          {
-            // TODO: need example to determine correct behaviour here
-            return LocalDateTime.MAX;
+            throw new UnsupportedOperationException();
          }
       }
    }
@@ -2911,10 +3428,12 @@ public class PrimaveraScheduler implements Scheduler
       }
 
       LocalDateTime remainingEarlyStart;
+      LocalDateTime remainingEarlyFinish = null;
 
       if (task.getActualStart() == null)
       {
          remainingEarlyStart = task.getEarlyStart();
+         remainingEarlyFinish = task.getEarlyFinish();
       }
       else
       {
@@ -2935,8 +3454,13 @@ public class PrimaveraScheduler implements Scheduler
          }
       }
 
+      if (remainingEarlyFinish == null)
+      {
+         remainingEarlyFinish = getDateFromStartAndRemainingDuration(task, remainingEarlyStart);
+      }
+
       task.setRemainingEarlyStart(remainingEarlyStart);
-      task.setRemainingEarlyFinish(getDateFromStartAndRemainingDuration(task, remainingEarlyStart));
+      task.setRemainingEarlyFinish(remainingEarlyFinish);
    }
 
    /**
@@ -2953,23 +3477,6 @@ public class PrimaveraScheduler implements Scheduler
 
       task.setRemainingLateStart(task.getLateStart());
       task.setRemainingLateFinish(task.getLateFinish());
-   }
-
-   /**
-    * Create a temporary 24-hour calendar for this project.
-    *
-    * @return 24-hour calendar
-    */
-   private ProjectCalendar createTwentyFourHourCalendar()
-   {
-      ProjectCalendar calendar = new ProjectCalendar(m_file);
-      for (DayOfWeek day : DayOfWeek.values())
-      {
-         calendar.setCalendarDayType(day, DayType.WORKING);
-         ProjectCalendarHours hours = calendar.addCalendarHours(day);
-         hours.add(new LocalTimeRange(LocalTime.MIDNIGHT, LocalTime.MIDNIGHT));
-      }
-      return calendar;
    }
 
    /**
@@ -3018,22 +3525,22 @@ public class PrimaveraScheduler implements Scheduler
       }
 
       int finished = 0;
-      LocalDateTime startDate = parentTask.getStart();
-      LocalDateTime finishDate = parentTask.getFinish();
-      LocalDateTime plannedStartDate = parentTask.getPlannedStart();
-      LocalDateTime plannedFinishDate = parentTask.getPlannedFinish();
-      LocalDateTime actualStartDate = parentTask.getActualStart();
-      LocalDateTime actualFinishDate = parentTask.getActualFinish();
-      LocalDateTime earlyStartDate = parentTask.getEarlyStart();
-      LocalDateTime earlyFinishDate = parentTask.getEarlyFinish();
-      LocalDateTime lateStartDate = parentTask.getLateStart();
-      LocalDateTime lateFinishDate = parentTask.getLateFinish();
-      LocalDateTime baselineStartDate = parentTask.getBaselineStart();
-      LocalDateTime baselineFinishDate = parentTask.getBaselineFinish();
-      LocalDateTime remainingEarlyStartDate = parentTask.getRemainingEarlyStart();
-      LocalDateTime remainingEarlyFinishDate = parentTask.getRemainingEarlyFinish();
-      LocalDateTime remainingLateStartDate = parentTask.getRemainingLateStart();
-      LocalDateTime remainingLateFinishDate = parentTask.getRemainingLateFinish();
+      LocalDateTime startDate = null;
+      LocalDateTime finishDate = null;
+      LocalDateTime plannedStartDate = null;
+      LocalDateTime plannedFinishDate = null;
+      LocalDateTime actualStartDate = null;
+      LocalDateTime actualFinishDate = null;
+      LocalDateTime earlyStartDate = null;
+      LocalDateTime earlyFinishDate = null;
+      LocalDateTime lateStartDate = null;
+      LocalDateTime lateFinishDate = null;
+      LocalDateTime baselineStartDate = null;
+      LocalDateTime baselineFinishDate = null;
+      LocalDateTime remainingEarlyStartDate = null;
+      LocalDateTime remainingEarlyFinishDate = null;
+      LocalDateTime remainingLateStartDate = null;
+      LocalDateTime remainingLateFinishDate = null;
       boolean critical = false;
 
       for (Task task : parentTask.getChildTasks())
@@ -3158,7 +3665,7 @@ public class PrimaveraScheduler implements Scheduler
       }
 
       parentTask.setActualDuration(actualDuration);
-      parentTask.setRemainingDuration(remainingDuration);
+      setRemainingDuration(parentTask, remainingDuration);
       parentTask.setDuration(Duration.add(actualDuration, remainingDuration, parentTask.getEffectiveCalendar()));
 
       if (plannedDuration != null && remainingDuration != null && plannedDuration.getDuration() != 0)
@@ -3205,11 +3712,16 @@ public class PrimaveraScheduler implements Scheduler
     */
    private void levelOfEffortPass(Task task)
    {
-      // For LOE these are generated values, so we need to clear them
-      task.setActualStart(null);
-      task.setActualFinish(null);
+      // We're assuming that once we have actuals, the LOE activity doesn't change.
+      // We'll need to think about handling changes to actuals.
+      if (task.getActualFinish() != null)
+      {
+         task.setStart(task.getActualStart());
+         task.setFinish(task.getActualFinish());
+         return;
+      }
 
-      AnnotatedDateTime earlyStartFromPredecessor = null;
+      List<AnnotatedDateTime> earlyStarts = new ArrayList<>();
       AnnotatedDateTime earlyFinishFromPredecessor = null;
       AnnotatedDateTime lateStartFromPredecessor = null;
       AnnotatedDateTime lateFinishFromPredecessor = null;
@@ -3224,13 +3736,18 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (predecessor.getActualStart() == null)
                {
-                  earlyStartFromPredecessor = updateIfBefore(earlyStartFromPredecessor, AnnotatedDateTime.from(relation, addLag(relation, predecessor.getEarlyStart())));
-                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, addLag(relation, predecessor.getLateStart())));
+                  earlyStarts.add(AnnotatedDateTime.from(relation, m_dateCalculator.addLag(relation, predecessor.getEarlyStart())));
+                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, m_dateCalculator.addLag(relation, predecessor.getLateStart())));
                }
                else
                {
-                  earlyStartFromPredecessor = updateIfBefore(earlyStartFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualStart())));
-                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, addLag(relation, predecessor.getLateStart())));
+                  LocalDateTime start = m_dateCalculator.addLag(relation, predecessor.getActualStart());
+                  if (isWorkingTime(task, start) && predecessor.getActualFinish() == null)
+                  {
+                     start = getEquivalentNextWorkStart(task, start);
+                  }
+                  earlyStarts.add(AnnotatedDateTime.fromActual(relation, start));
+                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, m_dateCalculator.addLag(relation, predecessor.getLateStart())));
                }
                break;
             }
@@ -3239,14 +3756,14 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (predecessor.getActualFinish() == null)
                {
-                  earlyStartFromPredecessor = updateIfBefore(earlyStartFromPredecessor, AnnotatedDateTime.from(relation, addLag(relation, predecessor.getEarlyFinish())));
-                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, addLag(relation, predecessor.getLateFinish())));
+                  earlyStarts.add(AnnotatedDateTime.from(relation, m_dateCalculator.addLag(relation, predecessor.getEarlyFinish())));
+                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.from(relation, m_dateCalculator.addLag(relation, predecessor.getLateFinish())));
                }
                else
                {
                   LocalDateTime candidateLateStart = predecessor.getActivityType() == ActivityType.START_MILESTONE ? predecessor.getLateStart() : predecessor.getActualFinish();
-                  earlyStartFromPredecessor = updateIfBefore(earlyStartFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualFinish())));
-                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, candidateLateStart)));
+                  earlyStarts.add(AnnotatedDateTime.fromActual(relation, m_dateCalculator.addLag(relation, predecessor.getActualFinish())));
+                  lateStartFromPredecessor = updateIfBefore(lateStartFromPredecessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.addLag(relation, candidateLateStart)));
                }
                break;
             }
@@ -3255,13 +3772,14 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (predecessor.getActualStart() == null)
                {
-                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, addLag(relation, predecessor.getEarlyStart()))));
-                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, addLag(relation, predecessor.getLateStart()))));
+                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.addLag(relation, predecessor.getEarlyStart()))));
+                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.addLag(relation, predecessor.getLateStart()))));
                }
                else
                {
-                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualStart())));
-                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualStart())));
+                  LocalDateTime finish = getEquivalentPreviousWorkFinish(task, m_dateCalculator.addLag(relation, predecessor.getActualStart()));
+                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, finish));
+                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, finish));
                }
                break;
             }
@@ -3270,20 +3788,19 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (predecessor.getActualFinish() == null)
                {
-                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, addLag(relation, predecessor.getEarlyFinish()))));
-                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, addLag(relation, predecessor.getLateFinish()))));
+                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.addLag(relation, predecessor.getEarlyFinish()))));
+                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.addLag(relation, predecessor.getLateFinish()))));
                }
                else
                {
-                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualFinish())));
-                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, addLag(relation, predecessor.getActualFinish())));
+                  earlyFinishFromPredecessor = updateIfAfter(earlyFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.addLag(relation, predecessor.getActualFinish())));
+                  lateFinishFromPredecessor = updateIfAfter(lateFinishFromPredecessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.addLag(relation, predecessor.getActualFinish())));
                }
                break;
             }
          }
       }
 
-      AnnotatedDateTime earlyStartFromSuccessor = null;
       AnnotatedDateTime earlyFinishFromSuccessor = null;
       AnnotatedDateTime lateStartFromSuccessor = null;
       AnnotatedDateTime lateFinishFromSuccessor = null;
@@ -3298,13 +3815,13 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (successor.getActualStart() == null)
                {
-                  earlyStartFromSuccessor = updateIfBefore(earlyStartFromSuccessor, AnnotatedDateTime.from(relation, removeLag(relation, successor.getEarlyStart())));
-                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.from(relation, removeLag(relation, successor.getLateStart())));
+                  earlyStarts.add(AnnotatedDateTime.from(relation, m_dateCalculator.removeLag(relation, successor.getEarlyStart())));
+                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.from(relation, m_dateCalculator.removeLag(relation, successor.getLateStart())));
                }
                else
                {
-                  earlyStartFromSuccessor = updateIfBefore(earlyStartFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualStart())));
-                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualStart())));
+                  earlyStarts.add(AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualStart())));
+                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualStart())));
                }
                break;
             }
@@ -3313,13 +3830,18 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (successor.getActualStart() == null)
                {
-                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, removeLag(relation, successor.getEarlyStart()))));
-                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, removeLag(relation, successor.getLateStart()))));
+                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.removeLag(relation, successor.getEarlyStart()))));
+                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.removeLag(relation, successor.getLateStart()))));
                }
                else
                {
-                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualStart())));
-                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualStart())));
+                  LocalDateTime finish = m_dateCalculator.removeLag(relation, successor.getActualStart());
+                  if (isWorkingTime(task, finish))
+                  {
+                     finish = getEquivalentPreviousWorkFinish(task, finish);
+                  }
+                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, finish));
+                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, finish));
                }
                break;
             }
@@ -3328,13 +3850,13 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (successor.getActualFinish() == null)
                {
-                  earlyStartFromSuccessor = updateIfBefore(earlyStartFromSuccessor, AnnotatedDateTime.from(relation, removeLag(relation, successor.getEarlyFinish())));
-                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.from(relation, removeLag(relation, successor.getLateFinish())));
+                  earlyStarts.add(AnnotatedDateTime.from(relation, m_dateCalculator.removeLag(relation, successor.getEarlyFinish())));
+                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.from(relation, m_dateCalculator.removeLag(relation, successor.getLateFinish())));
                }
                else
                {
-                  earlyStartFromSuccessor = updateIfBefore(earlyStartFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualFinish())));
-                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualFinish())));
+                  earlyStarts.add(AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualFinish())));
+                  lateStartFromSuccessor = updateIfBefore(lateStartFromSuccessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualFinish())));
                }
                break;
             }
@@ -3343,13 +3865,13 @@ public class PrimaveraScheduler implements Scheduler
             {
                if (successor.getActualFinish() == null)
                {
-                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, removeLag(relation, successor.getEarlyFinish()))));
-                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, removeLag(relation, successor.getLateFinish()))));
+                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.removeLag(relation, successor.getEarlyFinish()))));
+                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.from(relation, adjustFinish(task, m_dateCalculator.removeLag(relation, successor.getLateFinish()))));
                }
                else
                {
-                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualFinish())));
-                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, removeLag(relation, successor.getActualFinish())));
+                  earlyFinishFromSuccessor = updateIfAfter(earlyFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualFinish())));
+                  lateFinishFromSuccessor = updateIfAfter(lateFinishFromSuccessor, AnnotatedDateTime.fromActual(relation, m_dateCalculator.removeLag(relation, successor.getActualFinish())));
                }
                break;
             }
@@ -3357,20 +3879,15 @@ public class PrimaveraScheduler implements Scheduler
       }
 
       AnnotatedDateTime earlyStart;
-      if (earlyStartFromPredecessor == null && earlyStartFromSuccessor == null)
+      if (earlyStarts.isEmpty())
       {
          earlyStart = AnnotatedDateTime.from(null, getNextWorkStart(task, m_dataDate));
       }
       else
       {
-         if (earlyStartFromPredecessor != null && earlyStartFromSuccessor != null)
-         {
-            earlyStart = earlyStartFromPredecessor.isBefore(earlyStartFromSuccessor) ? earlyStartFromPredecessor : earlyStartFromSuccessor;
-         }
-         else
-         {
-            earlyStart = earlyStartFromPredecessor == null ? earlyStartFromSuccessor : earlyStartFromPredecessor;
-         }
+         LocalDateTime earliestDate = earlyStarts.stream().map(AnnotatedDateTime::getValue).min(Comparator.naturalOrder()).orElse(null);
+         earlyStarts.removeIf(a -> !a.getValue().isEqual(earliestDate));
+         earlyStart = earlyStarts.get(0);
       }
 
       AnnotatedDateTime earlyFinish;
@@ -3394,7 +3911,7 @@ public class PrimaveraScheduler implements Scheduler
       AnnotatedDateTime lateFinish;
       if (lateFinishFromPredecessor == null && lateFinishFromSuccessor == null)
       {
-         lateFinish = AnnotatedDateTime.from(null, m_projectFinishDate);
+         lateFinish = AnnotatedDateTime.from(null, m_forwardPassFinishDate);
       }
       else
       {
@@ -3472,8 +3989,11 @@ public class PrimaveraScheduler implements Scheduler
          lateStart = lateFinish;
       }
 
-      task.setStart(start.isActual() ? start.getValue() : earlyStart.getValue());
-      task.setFinish(earlyFinish.getValue());
+      LocalDateTime earlyStartValue = task.getCalendar().getNextWorkStart(earlyStart.getValue());
+      LocalDateTime earlyFinishValue = earlyStart.getValue().isEqual(earlyFinish.getValue()) ? earlyStartValue : earlyFinish.getValue();
+
+      task.setStart(start.isActual() ? start.getValue() : earlyStartValue);
+      task.setFinish(earlyFinish.isActual() ? earlyFinish.getValue() : earlyFinishValue);
 
       if (earlyStart.isActual())
       {
@@ -3492,31 +4012,45 @@ public class PrimaveraScheduler implements Scheduler
          }
       }
 
-      task.setEarlyStart(task.getCalendar().getNextWorkStart(earlyStart.getValue()));
-      task.setEarlyFinish(earlyFinish.getValue());
-      task.setLateStart(task.getCalendar().getNextWorkStart(lateStart.getValue()));
+      // Only align the late start with a work start if
+      // we have distinct late start and late finish dates.
+      LocalDateTime lateStartValue = lateStart.isBefore(lateFinish) ? task.getCalendar().getNextWorkStart(lateStart.getValue()) : lateStart.getValue();
+
+      task.setEarlyStart(earlyStartValue);
+      task.setEarlyFinish(earlyFinishValue);
+      task.setLateStart(lateStartValue);
       task.setLateFinish(lateFinish.getValue());
+      task.setDuration(task.getEffectiveCalendar().getWork(task.getStart(), task.getFinish(), TimeUnit.HOURS));
 
       // P6 moves the planned start/finish dates for unstarted activities
       if (task.getActualStart() == null)
       {
          task.setPlannedStart(task.getStart());
          task.setPlannedFinish(task.getFinish());
+         task.setPlannedDuration(task.getDuration());
       }
 
       if (task.getActualStart() == null || task.getActualFinish() == null)
       {
-         task.setRemainingEarlyStart(earlyStart.getValue());
-         task.setRemainingEarlyFinish(earlyFinish.getValue());
-         task.setRemainingLateStart(lateStart.getValue());
+         task.setRemainingEarlyStart(task.getEarlyStart());
+         task.setRemainingEarlyFinish(earlyFinishValue);
+         task.setRemainingLateStart(task.getLateStart());
          task.setRemainingLateFinish(lateFinish.getValue());
+      }
+
+      setRemainingDuration(task, task.getEffectiveCalendar().getWork(task.getRemainingEarlyStart(), task.getEarlyFinish(), TimeUnit.HOURS));
+      if (task.getActualStart() != null)
+      {
+         LocalDateTime finish = task.getActualFinish() == null ? task.getRemainingEarlyStart() : task.getActualFinish();
+         task.setActualDuration(task.getEffectiveCalendar().getWork(task.getActualStart(), finish, TimeUnit.HOURS));
+         task.setPercentageComplete(calculateDurationPercentComplete(task));
       }
 
       task.getResourceAssignments().forEach(this::updateDates);
 
       if (earlyStart.getRelation() != null)
       {
-         earlyStart.getRelation().setDriving(true);
+         earlyStarts.forEach(a -> a.getRelation().setDriving(true));
       }
 
       if (earlyFinish.getRelation() != null)
@@ -3556,7 +4090,7 @@ public class PrimaveraScheduler implements Scheduler
          return newDate;
       }
 
-      return newDate.isAfter(currentDate) ? newDate : currentDate;
+      return newDate != null && newDate.isAfter(currentDate) ? newDate : currentDate;
    }
 
    /**
@@ -3661,7 +4195,7 @@ public class PrimaveraScheduler implements Scheduler
     */
    private void applyLongestPath(Task task)
    {
-      if (BooleanHelper.getBoolean(task.getLongestPath()))
+      if (task.getLongestPath())
       {
          return;
       }
@@ -3779,11 +4313,9 @@ public class PrimaveraScheduler implements Scheduler
 
    private LocalDateTime getDateFromWork(ProjectCalendar calendar, Number units, LocalDateTime date, Duration work)
    {
-      double unitsValue = units.doubleValue();
+      double unitsValue = getUnitsValue(units);
 
-      // P6 writes small units values to XER files.
-      // The P6 UI shows these as zero, and the scheduler treats them as zero.
-      if (unitsValue < 0.001)
+      if (unitsValue == 0)
       {
          return date;
       }
@@ -3793,7 +4325,16 @@ public class PrimaveraScheduler implements Scheduler
          work = Duration.getInstance((work.getDuration() * 100.0) / unitsValue, work.getUnits());
       }
 
-      return getDate(calendar, date, work);
+      return m_dateCalculator.getDate(calendar, date, work);
+   }
+
+   private double getUnitsValue(Number units)
+   {
+      double unitsValue = units.doubleValue();
+
+      // P6 writes small units values to XER files.
+      // The P6 UI shows these as zero, and the scheduler treats them as zero.
+      return unitsValue < 0.001 ? 0 : unitsValue;
    }
 
    /**
@@ -3862,9 +4403,78 @@ public class PrimaveraScheduler implements Scheduler
       return task.getConstraintType() == null ? ConstraintType.AS_SOON_AS_POSSIBLE : task.getConstraintType();
    }
 
+   /**
+    * Returns true if the supplied timestamp is in any of the working time ranges
+    * (including at the start and end) from the task's effective calendar.
+    *
+    * @param task target task
+    * @param date timestamp to test
+    * @return true if the timestamp is withing the working time ranges
+    */
+   private boolean isWorkingTime(Task task, LocalDateTime date)
+   {
+      LocalTime time = date.toLocalTime();
+      for (LocalTimeRange range : task.getEffectiveCalendar().getHours(date))
+      {
+         if (time.isBefore(range.getStart()))
+         {
+            return false;
+         }
+
+         if (!LocalTime.MIDNIGHT.equals(range.getEnd()) && time.isAfter(range.getEnd()))
+         {
+            continue;
+         }
+
+         return true;
+      }
+
+      return false;
+   }
+
+   /**
+    * Give a timestamp, this method determines if the previous work finish or
+    * next work start is the closest to that timestamp and returns it.
+    *
+    * @param task target task
+    * @param date target timestamp
+    * @return previous work finish or next work start
+    */
+   private LocalDateTime getNearestEquivalentDate(Task task, LocalDateTime date)
+   {
+      LocalDateTime previousDate = task.getEffectiveCalendar().getPreviousWorkFinish(date);
+      LocalDateTime followingDate = getNextWorkStart(task, date);
+      long previousDistance = previousDate.until(date, ChronoUnit.MINUTES);
+      long followingDistance = date.until(followingDate, ChronoUnit.MINUTES);
+      return previousDistance < followingDistance ? previousDate : followingDate;
+   }
+
+   /**
+    * Used to set a task's remaining duration, and record if this has changed.
+    *
+    * @param task target task
+    * @param newDuration new remaining duration
+    */
+   private void setRemainingDuration(Task task, Duration newDuration)
+   {
+      Duration originalDuration = task.getRemainingDuration();
+      if (newDuration != null)
+      {
+         if (originalDuration == null || originalDuration.getDuration() != newDuration.getDuration())
+         {
+            m_remainingDurationUpdated.add(task.getUniqueID());
+         }
+      }
+
+      task.setRemainingDuration(newDuration);
+   }
+
    private ProjectFile m_file;
-   private ProjectCalendar m_twentyFourHourCalendar;
+   private PrimaveraDateCalculator m_dateCalculator;
    private LocalDateTime m_dataDate;
    private LocalDateTime m_projectStartDate;
-   private LocalDateTime m_projectFinishDate;
+   private LocalDateTime m_forwardPassFinishDate;
+   private LocalDateTime m_backwardPassFinishDate;
+   private boolean m_useExpectedFinish;
+   private Set<Integer> m_remainingDurationUpdated;
 }

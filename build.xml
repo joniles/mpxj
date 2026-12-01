@@ -7,7 +7,7 @@
 		<property environment="env"/>
 
 		<!-- Build Configuration -->
-		<property name="current.version" value="16.3.0" />
+		<property name="current.version" value="16.11.0" />
 		<property name="current.version.classifier" value="" />
 
 		<!-- Environment Configuration-->
@@ -357,6 +357,16 @@
 	<target name="github-deploy" depends="init" description="Deploy to GitHub">
 		<exec executable="gh" failonerror="true">
 			<arg line='release create -F ${dist.dir}/readme.md -t "Version ${current.version}" v${current.version} ${distribution}'/>
+		</exec>
+	</target>
+
+	<target name="tag-private-data" depends="init" description="Tag private data">
+		<exec executable="git" dir="${env.MPXJ_PRIVATE}" failonerror="true">
+			<arg line='tag v${current.version}'/>
+		</exec>
+
+		<exec executable="git" dir="${env.MPXJ_PRIVATE}" failonerror="true">
+			<arg line='push origin v${current.version}'/>
 		</exec>
 	</target>
 </project>

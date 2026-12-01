@@ -41,6 +41,7 @@ import org.mpxj.ProjectFile;
 import org.mpxj.Task;
 import org.mpxj.common.HierarchyHelper;
 import org.mpxj.common.NumberHelper;
+import org.mpxj.common.SlackHelper;
 
 /**
  * Populate the parent project with activities.
@@ -133,7 +134,7 @@ class ActivityReader
          // COMPSTAT: Computed Status (0: Planned, 1: In Progress, 2: Complete)
          // COMP_RS_C: Result of Schedule Actions (null: Normal, P: Splittable, T: Stretchable, R: Reprofilable, I: Immediate)
          // CRITICAL: Critical (0: Not Critical, 1: Critical, 2: Most Critical, 3: Controlling Critical)
-         task.setCritical(NumberHelper.getInt(row.getInteger("CRITICAL")) == 0);
+         task.setCritical(NumberHelper.getInt(row.getInteger("CRITICAL")) != 0);
          // CRITINDEX: Probability of Being Critical
          // DELAYRES_UID: Delaying Resource Unique ID
          // DESCRIPTION: Description
@@ -235,6 +236,11 @@ class ActivityReader
 
          map.put(task.getActivityID(), task);
       }
+
+      //
+      // The schedule only includes total slack. We'll assume this value is correct and backfill start and finish slack values.
+      //
+      m_file.getTasks().stream().filter(t -> !t.getSummary()).forEach(SlackHelper::inferSlack);
    }
 
    /**

@@ -55,10 +55,12 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
    /**
     * Constructor.
     *
+    * @param slots FieldSlots instance representing the enum to array index mapping
     * @param file The parent file to which this record belongs.
     */
-   ResourceAssignment(ProjectFile file)
+   ResourceAssignment(FieldSlots<AssignmentField> slots, ProjectFile file)
    {
+      super(slots);
       m_parentFile = file;
       if (file.getProjectConfig().getAutoAssignmentUniqueID())
       {
@@ -417,9 +419,9 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
    }
 
    /**
-    * Returns the delay for this resource assignment.
+    * Returns the delay (lag) for this resource assignment.
     *
-    * @return delay
+    * @return delay (lag)
     */
    public Duration getDelay()
    {
@@ -427,13 +429,33 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
    }
 
    /**
-    * Sets the delay for this resource assignment.
+    * Sets the delay (lag) for this resource assignment.
     *
-    * @param dur delay
+    * @param value delay
     */
-   public void setDelay(Duration dur)
+   public void setDelay(Duration value)
    {
-      set(AssignmentField.ASSIGNMENT_DELAY, dur);
+      set(AssignmentField.ASSIGNMENT_DELAY, value);
+   }
+
+   /**
+    * Returns the remaining delay (remaining lag) for this resource assignment.
+    *
+    * @return remaining delay (remaining lag)
+    */
+   public Duration getRemainingDelay()
+   {
+      return (Duration) get(AssignmentField.ASSIGNMENT_REMAINING_DELAY);
+   }
+
+   /**
+    * Sets the remaining delay (remaining lag) for this resource assignment.
+    *
+    * @param value remaining delay (remaining lag)
+    */
+   public void setRemainingDelay(Duration value)
+   {
+      set(AssignmentField.ASSIGNMENT_REMAINING_DELAY, value);
    }
 
    /**
@@ -2621,6 +2643,18 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
       return (List<TimephasedWork>) get(AssignmentField.RAW_TIMEPHASED_BUDGET_WORK);
    }
 
+   /**
+    * Retrieve raw timephased actual cost for this resource assignment.
+    * Note: this will only be populated if the Editable Actual Costs
+    * option has been enabled in MS Project.
+    *
+    * @return raw timephased actual cost
+    */
+   @SuppressWarnings("unchecked") public List<TimephasedCost> getRawTimephasedActualCost()
+   {
+      return (List<TimephasedCost>) get(AssignmentField.RAW_TIMEPHASED_ACTUAL_COST);
+   }
+
    @Override public List<Duration> getTimephasedDurationValues(FieldType field, List<LocalDateTimeRange> ranges, TimeUnit units)
    {
       TimephasedDurationFunction fn = TIMEPHASED_WORK_FUNCTIONS.get(field);
@@ -3035,6 +3069,11 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
     */
    public List<Number> getTimephasedActualCost(List<LocalDateTimeRange> ranges)
    {
+      if (m_parentFile.getProjectProperties().getEditableActualCosts())
+      {
+         return TimephasedUtility.segmentCost(getEffectiveCalendar(), getRawTimephasedActualCost(), ranges);
+      }
+
       return TimephasedUtility.addTimephasedNumbers(getTimephasedActualRegularCost(ranges), getTimephasedActualOvertimeCost(ranges));
    }
 
@@ -3186,6 +3225,13 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
          return Arrays.asList(result);
       }
 
+      // MPXJ doesn't currently support cost calculations
+      // using multiple shift periods.
+      if (rates.stream().map(CostRateTableEntry::getShiftPeriod).distinct().count() > 1)
+      {
+         return Arrays.asList(result);
+      }
+
       // We're assuming that the cost rate table entries are in order
       int costRateTableEntryIndex = 0;
       CostRateTableEntry currentRate = rates.get(costRateTableEntryIndex);
@@ -3240,7 +3286,14 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
                break;
             }
 
-            currentRate = rates.get(++costRateTableEntryIndex);
+            // The cost rate table entries end before our ranges end - just return what we have
+            ++costRateTableEntryIndex;
+            if (costRateTableEntryIndex == rates.size())
+            {
+               break;
+            }
+
+            currentRate = rates.get(costRateTableEntryIndex);
             LocalDateTime endDate = getNextRateStart(rates, costRateTableEntryIndex);
             subRange = new LocalDateTimeRange(currentRate.getStartDate(), endDate.isAfter(range.getEnd()) ? range.getEnd() : endDate);
          }
@@ -3845,7 +3898,7 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
       ProjectCalendar calendar = getEffectiveCalendar();
       LocalDateTime start;
 
-      if (getActualStart() == null)
+      if (getActualStart() == null || getActualWork() == null || getActualWork().getDuration() == 0.0)
       {
          // We haven't started, so we can use the task start date
          start = getStart();
@@ -4411,6 +4464,7 @@ public class ResourceAssignment extends AbstractFieldContainer<ResourceAssignmen
       CALCULATED_FIELD_MAP.put(AssignmentField.RAW_TIMEPHASED_BASELINE8_BUDGET_COST, ResourceAssignment::defaultTimephasedCost);
       CALCULATED_FIELD_MAP.put(AssignmentField.RAW_TIMEPHASED_BASELINE9_BUDGET_COST, ResourceAssignment::defaultTimephasedCost);
       CALCULATED_FIELD_MAP.put(AssignmentField.RAW_TIMEPHASED_BASELINE10_BUDGET_COST, ResourceAssignment::defaultTimephasedCost);
+      CALCULATED_FIELD_MAP.put(AssignmentField.RAW_TIMEPHASED_ACTUAL_COST, ResourceAssignment::defaultTimephasedCost);
    }
 
    private static final Map<FieldType, List<FieldType>> DEPENDENCY_MAP = new HashMap<>();

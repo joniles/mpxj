@@ -1,8 +1,7 @@
 /*
  * file:       CustomerDataTest.java
  * author:     Jon Iles
- * copyright:  (c) Packwood Software 2008
- * date:       27/11/2008
+ * date:       2008-11-27
  */
 
 /*
@@ -41,6 +40,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -73,6 +73,7 @@ import org.mpxj.primavera.PrimaveraXERFileWriter;
 import org.mpxj.reader.ProjectReader;
 import org.mpxj.reader.UniversalProjectReader;
 import org.mpxj.sdef.SDEFWriter;
+import org.mpxj.utility.TimephasedExportUtility;
 import org.mpxj.writer.ProjectWriter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -94,6 +95,7 @@ public class CustomerDataTest
       m_baselineDirectory = configureDirectory("mpxj.junit.baselinedir");
       m_primaveraFile = System.getProperty("mpxj.junit.primavera.file");
       m_primaveraBaselineDir = configureDirectory("mpxj.junit.primavera.baselinedir");
+      m_privateDirectoryNameLength = m_privateDirectory == null ? 0 : m_privateDirectory.getPath().length();
 
       m_universalReader = new UniversalProjectReader();
       m_mpxReader = new MPXReader();
@@ -263,7 +265,7 @@ public class CustomerDataTest
          {
             // we're reading our JUnit test data which we've
             // already validated... we're just improving field report coverage.
-            // This will throw expected errors (password protected etc)
+            // This will throw expected errors (password protected etc.)
             // which we'll ignore.
             project = null;
          }
@@ -317,6 +319,7 @@ public class CustomerDataTest
       Set<String> noResourceAssignmentTest = readFile(new File(m_privateDirectory, "primavera-scheduler-no-assignment-test.txt"));
       Set<String> noFloatTest = readFile(new File(m_privateDirectory, "primavera-scheduler-no-float-test.txt"));
       Set<String> noLongestPathTest = readFile(new File(m_privateDirectory, "primavera-scheduler-no-longest-path-test.txt"));
+      Set<String> noPlannedTest = readFile(new File(m_privateDirectory, "primavera-scheduler-no-planned-test.txt"));
 
       PrimaveraSchedulerComparator comparator = new PrimaveraSchedulerComparator();
       comparator.setUnreadableFiles(unreadable);
@@ -326,6 +329,7 @@ public class CustomerDataTest
       comparator.setNoResourceAssignmentTest(noResourceAssignmentTest);
       comparator.setNoFloatTest(noFloatTest);
       comparator.setNoLongestPathTest(noLongestPathTest);
+      comparator.setNoPlannedTest(noPlannedTest);
       comparator.setDebug(false);
 
       assertTrue(comparator.process(new File(m_privateDirectory, "XER"), ".xer"));
@@ -358,31 +362,36 @@ public class CustomerDataTest
    /**
     * Clear the field reporter ready to begin collecting data.
     */
-   @BeforeAll public static void initializeFieldReport()
+   @BeforeAll public static void setUp()
    {
       if (useFieldReporter())
       {
          TEST_COUNT = 0;
          FIELD_REPORTER.clear();
       }
+
+      START_TIME = System.currentTimeMillis();
    }
 
    /**
     * Report on the data collected by the field reporter.
     */
-   @AfterAll public static void generateFieldReport() throws Exception
+   @AfterAll public static void tearDown() throws Exception
    {
-      if (useFieldReporter() && TEST_COUNT == 12)
+      if (useFieldReporter() && TEST_COUNT >= 10)
       {
          FIELD_REPORTER.report("mkdocs/docs/field-guide.md");
          FIELD_REPORTER.reportMpp("mkdocs/docs/mpp-field-guide.md");
       }
+
+      long elapsedMilliseconds = System.currentTimeMillis() - START_TIME;
+      System.out.println("Tests completed in " + elapsedMilliseconds + "ms");
    }
 
    /**
     * Increment the counter for the number of tests run.
     */
-   @BeforeAll public static void incrementTestCount()
+   @BeforeEach public void incrementTestCount()
    {
       ++TEST_COUNT;
    }
@@ -539,7 +548,6 @@ public class CustomerDataTest
    private void executeTests(List<File> files)
    {
       int failures = 0;
-      int sourceDirNameLength = m_privateDirectory.getPath().length();
 
       for (File file : files)
       {
@@ -551,6 +559,8 @@ public class CustomerDataTest
 
          try
          {
+            //System.out.print(name + "... ");
+            //long startTime = System.currentTimeMillis();
             List<ProjectFile> projects = testReader(name, file);
             if (projects.isEmpty())
             {
@@ -559,7 +569,7 @@ public class CustomerDataTest
                continue;
             }
 
-            String baselineName = file.getPath().substring(sourceDirNameLength);
+            String baselineName = file.getPath().substring(m_privateDirectoryNameLength);
             int baselineIndex = 0;
 
             for (ProjectFile project : projects)
@@ -573,6 +583,8 @@ public class CustomerDataTest
                }
                ++baselineIndex;
             }
+
+            //System.out.println(" done.\t " + (System.currentTimeMillis() - startTime));
          }
 
          catch (Exception ex)
@@ -594,7 +606,7 @@ public class CustomerDataTest
    }
 
    /**
-    * Execute tests for an schedule file.
+    * Execute tests for a schedule file.
     *
     * @param fileName parent filename
     * @param baselineName baseline name
@@ -612,6 +624,12 @@ public class CustomerDataTest
       if (!testTimephased(projectFile))
       {
          System.err.println("Failed to validate timephased data " + fileName);
+         return false;
+      }
+
+      if (!testTimephasedActuals(baselineName, projectFile, m_baselineDirectory))
+      {
+         System.err.println("Failed to validate timephased actuals " + fileName);
          return false;
       }
 
@@ -789,7 +807,7 @@ public class CustomerDataTest
          }
          else
          {
-            debugFailure(baselineFile, subDir, out);
+            debugFailure(baselineFile, out, subDir);
          }
       }
       else
@@ -841,6 +859,30 @@ public class CustomerDataTest
          List<LocalDateTimeRange> dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.DAYS);
          assignment.getTimephasedWork(dates, TimeUnit.HOURS);
          assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.WEEKS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.THIRDS_OF_MONTHS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.MONTHS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.QUARTERS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.HALF_YEARS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
+
+         dates = new TimescaleHelper().createTimescale(start, finish, TimescaleUnits.YEARS);
+         assignment.getTimephasedWork(dates, TimeUnit.HOURS);
+         assignment.getTimephasedCost(dates);
       }
 
       catch (Exception ex)
@@ -851,14 +893,46 @@ public class CustomerDataTest
    }
 
    /**
+    * Compare MPXJ-exported timephased actual data with the equivalent MS Project VBA exported data.
+    *
+    * @param name file name
+    * @param project ProjectFile instance
+    * @param baselineDirectory baselien daat location
+    * @return true if the data compares correctly
+    */
+   private boolean testTimephasedActuals(String name, ProjectFile project, File baselineDirectory) throws IOException
+   {
+      File target = new File(new File(baselineDirectory, "timephased-actuals"), new File(name).getName() + ".txt");
+      if (!target.exists())
+      {
+         return true;
+      }
+
+      File out = Files.createTempFile("junit", ".txt").toFile();
+      new TimephasedExportUtility().export(project, out, ResourceAssignment::getTimephasedActualWork);
+
+      boolean success = FileUtility.equals(target, out);
+      if (success)
+      {
+         FileHelper.deleteQuietly(out);
+      }
+      else
+      {
+         debugFailure(target, out, null);
+      }
+
+      return success;
+   }
+
+   /**
     * Write a diagnostic message and populate directories to make
     * it easier to diff multiple files.
     *
     * @param baseline baseline file
-    * @param writerType identifies the writer type which failed the baseline comparison
     * @param test test file
+    * @param writerType identifies the writer type which failed the baseline comparison
     */
-   private void debugFailure(File baseline, String writerType, File test) throws IOException
+   private void debugFailure(File baseline, File test, String writerType) throws IOException
    {
       String copyCommand = OS_IS_WINDOWS ? "copy /y" : "cp";
 
@@ -879,7 +953,7 @@ public class CustomerDataTest
       int index = baseline.getName().lastIndexOf('.');
       String name = baseline.getName().substring(0, index);
       String extension = baseline.getName().substring(index);
-      String newName = name + "." + writerType + extension;
+      String newName = writerType == null ? name + extension : name + "." + writerType + extension;
 
       Files.copy(baseline.toPath(), new File(DIFF_BASELINE_DIR, newName).toPath(), StandardCopyOption.REPLACE_EXISTING);
       Files.copy(test.toPath(), new File(DIFF_TEST_DIR, newName).toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -909,11 +983,13 @@ public class CustomerDataTest
    private final File m_baselineDirectory;
    private final String m_primaveraFile;
    private final File m_primaveraBaselineDir;
+   private final int m_privateDirectoryNameLength;
 
    private final UniversalProjectReader m_universalReader;
    private final MPXReader m_mpxReader;
    private static File DIFF_BASELINE_DIR;
    private static File DIFF_TEST_DIR;
+   private static long START_TIME;
 
    private static int TEST_COUNT;
    private static final boolean OS_IS_WINDOWS = System.getProperty("os.name").toLowerCase().contains("windows");

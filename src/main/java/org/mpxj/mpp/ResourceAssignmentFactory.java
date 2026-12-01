@@ -25,12 +25,15 @@ package org.mpxj.mpp;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.mpxj.AssignmentField;
+import org.mpxj.DataType;
 import org.mpxj.Duration;
+import org.mpxj.FieldType;
 import org.mpxj.FieldTypeClass;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectFile;
@@ -60,6 +63,7 @@ class ResourceAssignmentFactory
     * @param file parent project file
     * @param fieldMap assignment field map
     * @param enterpriseCustomFieldMap enterprise custom field map
+    * @param alternateVarDataMap alternate locations to retrieve values from var data
     * @param useRawTimephasedData use raw timephased data flag
     * @param assnVarMeta var meta
     * @param assnVarData var data
@@ -67,12 +71,14 @@ class ResourceAssignmentFactory
     * @param assnFixedData fixed data
     * @param assnFixedData2 fixed data
     * @param count expected number of assignments
+    * @param varDataMustBePopulated true if valid assignments need var data to be present
     */
-   public void process(ProjectFile file, FieldMap fieldMap, FieldMap enterpriseCustomFieldMap, boolean useRawTimephasedData, VarMeta assnVarMeta, Var2Data assnVarData, FixedMeta assnFixedMeta, FixedData assnFixedData, FixedData assnFixedData2, int count)
+   public void process(ProjectFile file, FieldMap fieldMap, FieldMap enterpriseCustomFieldMap, FieldMap alternateVarDataMap, boolean useRawTimephasedData, VarMeta assnVarMeta, Var2Data assnVarData, FixedMeta assnFixedMeta, FixedData assnFixedData, FixedData assnFixedData2, int count, boolean varDataMustBePopulated)
    {
       Set<Integer> set = assnVarMeta.getUniqueIdentifierSet();
       TimephasedDataFactory timephasedFactory = new TimephasedDataFactory();
       HyperlinkReader hyperlinkReader = new HyperlinkReader();
+      boolean editableActualCosts = file.getProjectProperties().getEditableActualCosts();
 
       //      System.out.println(assnFixedMeta);
       //      System.out.println(assnFixedData);
@@ -121,7 +127,7 @@ class ResourceAssignmentFactory
 
          int id = ByteArrayHelper.getInt(data, fieldMap.getFixedDataOffset(AssignmentField.UNIQUE_ID));
          final Integer varDataId = Integer.valueOf(id);
-         if (!set.contains(varDataId))
+         if (varDataMustBePopulated && !set.contains(varDataId))
          {
             continue;
          }
@@ -148,15 +154,25 @@ class ResourceAssignmentFactory
 
          assignment.disableEvents();
 
-         fieldMap.populateContainer(FieldTypeClass.ASSIGNMENT, assignment, varDataId, new byte[][]
-            {
-               data,
-               data2
-            }, assnVarData);
+         byte[][] fixedDataArray = new byte[][]{data, data2};
+         fieldMap.populateContainer(FieldTypeClass.ASSIGNMENT, assignment, varDataId, fixedDataArray, assnVarData);
 
          if (enterpriseCustomFieldMap != null)
          {
             enterpriseCustomFieldMap.populateContainer(FieldTypeClass.ASSIGNMENT, assignment, varDataId, null, assnVarData);
+         }
+
+         if (alternateVarDataMap != null)
+         {
+            for (FieldType type : alternateVarDataMap.getFieldTypes())
+            {
+               // If a field is defined in the alternateVarDataMap, and we don't have a value
+               // for it yet, try the using the alternative location.
+               if (isDefaultValue(assignment, type))
+               {
+                  alternateVarDataMap.populateField(type, FieldTypeClass.ASSIGNMENT, assignment, varDataId, fixedDataArray, assnVarData);
+               }
+            }
          }
 
          assignment.enableEvents();
@@ -200,7 +216,7 @@ class ResourceAssignmentFactory
          }
 
          byte[] timephasedActualRegularWorkData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK));
-         byte[] timephasedActualIrregularWorkData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.TIMEPHASED_ACTUAL_IRREGULAR_WORK));
+         byte[] timephasedAdditionalWorkingHoursData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.TIMEPHASED_ADDITIONAL_WORKING_HOURS));
          byte[] timephasedActualOvertimeWorkData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.RAW_TIMEPHASED_ACTUAL_OVERTIME_WORK));
          byte[] timephasedWorkData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK));
          byte[] timephasedBudgetCostData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.RAW_TIMEPHASED_BUDGET_COST));
@@ -208,9 +224,9 @@ class ResourceAssignmentFactory
 
          ResourceType resourceType = resource == null ? ResourceType.WORK : resource.getType();
          ProjectCalendar calendar = assignment.getEffectiveCalendar();
-         List<TimephasedWork> timephasedActualWork = timephasedFactory.getCompleteWork(calendar, assignment, timephasedActualRegularWorkData, timephasedActualIrregularWorkData);
+         List<TimephasedWork> timephasedActualWork = timephasedFactory.getCompleteWork(assignment, timephasedActualRegularWorkData, timephasedAdditionalWorkingHoursData);
          List<TimephasedWork> timephasedWork = timephasedFactory.getPlannedWork(calendar, assignment, timephasedWorkData, timephasedActualWork, resourceType);
-         List<TimephasedWork> timephasedActualOvertimeWork = timephasedFactory.getCompleteWork(calendar, assignment, timephasedActualOvertimeWorkData, timephasedActualIrregularWorkData);
+         List<TimephasedWork> timephasedActualOvertimeWork = timephasedFactory.getCompleteWork(assignment, timephasedActualOvertimeWorkData, timephasedAdditionalWorkingHoursData);
          List<TimephasedCost> budgetCost = getOrDefaultBudgetCost(assignment, () -> timephasedFactory.getCost(file.getDefaultCalendar(), timephasedBudgetCostData));
          List<TimephasedWork> budgetWork = getOrDefaultBudgetWork(assignment, () -> timephasedFactory.getBaselineWork(calendar, timephasedBudgetWorkData));
 
@@ -249,6 +265,13 @@ class ResourceAssignmentFactory
                   assignment.setWorkContour(WorkContourHelper.getInstance(file, ByteArrayHelper.getShort(timephasedWorkData, 28)));
                }
             }
+         }
+
+         if (editableActualCosts)
+         {
+            byte[] timephasedActualCostData = assnVarData.getByteArray(varDataId, fieldMap.getVarDataKey(AssignmentField.RAW_TIMEPHASED_ACTUAL_COST));
+            List<TimephasedCost> actualCosts = timephasedFactory.getCost(calendar, timephasedActualCostData);
+            assignment.getRawTimephasedActualCost().addAll(actualCosts);
          }
 
          file.getEventManager().fireAssignmentReadEvent(assignment);
@@ -396,6 +419,25 @@ class ResourceAssignmentFactory
       work.setTotalAmount(budgetWork);
 
       return Collections.singletonList(work);
+   }
+
+   /**
+    * Returns true if a field has a null or default value.
+    *
+    * @param assignment resource assignment
+    * @param type field to test
+    * @return true is the field has a null or default value
+    */
+   private boolean isDefaultValue(ResourceAssignment assignment, FieldType type)
+   {
+      Object value = assignment.get(type);
+
+      if (Objects.requireNonNull(type.getDataType()) == DataType.CURRENCY)
+      {
+         return value == null || ((Double) value).doubleValue() == 0.0;
+      }
+
+      return value == null;
    }
 
    private static final Integer MPP9_CREATION_DATA = Integer.valueOf(138);

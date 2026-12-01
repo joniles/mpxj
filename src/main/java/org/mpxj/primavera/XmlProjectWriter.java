@@ -48,7 +48,6 @@ import org.mpxj.ResourceAssignment;
 import org.mpxj.Step;
 import org.mpxj.StructuredNotes;
 import org.mpxj.Task;
-import org.mpxj.TaskField;
 import org.mpxj.TaskType;
 import org.mpxj.TimeUnit;
 import org.mpxj.common.HtmlHelper;
@@ -202,7 +201,7 @@ final class XmlProjectWriter extends XmlWriter
       project.setLastUpdateDate(mpxj.getLastSaved());
       project.setLevelingPriority(Integer.valueOf(10));
       project.setLinkActualToActualThisPeriod(Boolean.TRUE);
-      project.setLinkPercentCompleteWithActual(Boolean.TRUE);
+      project.setLinkPercentCompleteWithActual(Boolean.valueOf(mpxj.getRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges()));
       project.setLinkPlannedAndAtCompletionFlag(Boolean.TRUE);
       project.setMustFinishByDate(mpxj.getMustFinishBy());
       project.setName(mpxj.getName() == null ? mpxj.getProjectID() : mpxj.getName());
@@ -392,7 +391,7 @@ final class XmlProjectWriter extends XmlWriter
       // Filter out WBS entries and generate a sequence number.
       // If it's a summary task... it's a WBS entry. If the task has come from P6, and the activity type is not set, it's a WBS entry
       ObjectSequence wbsSequence = new ObjectSequence(0);
-      boolean activityTypePopulated = m_projectFile.getTasks().getPopulatedFields().contains(TaskField.ACTIVITY_TYPE);
+      boolean activityTypePopulated = m_projectFile.getTasks().stream().anyMatch(t -> t.getActivityType() != null);
       Map<Task, Integer> wbsSequenceMap = m_projectFile.getTasks().stream().filter(t -> t.getSummary() || (activityTypePopulated && t.getActivityType() == null)).collect(Collectors.toMap(t -> t, t -> t.getSequenceNumber() == null ? wbsSequence.getNext() : t.getSequenceNumber()));
 
       // Sort the tasks into unique ID order
@@ -623,7 +622,6 @@ final class XmlProjectWriter extends XmlWriter
       xml.setPlannedStartDate(plannedStart);
       xml.setProjectObjectId(m_projectFile.getProjectProperties().getUniqueID());
       xml.setRemainingCost(getCurrency(mpxj.getRemainingCost()));
-
       xml.setStartDate(mpxj.getStart());
       xml.setWBSObjectId(task.getParentTaskUniqueID());
       xml.getUDF().addAll(writeUserDefinedFieldAssignments(FieldTypeClass.ASSIGNMENT, false, mpxj));
@@ -634,6 +632,8 @@ final class XmlProjectWriter extends XmlWriter
       xml.setRemainingStartDate(mpxj.getRemainingEarlyStart());
       xml.setRemainingFinishDate(mpxj.getRemainingEarlyFinish());
       xml.setResourceType(ResourceTypeHelper.getXmlFromInstance(mpxj.getResource().getType()));
+      xml.setPlannedLag(getDurationInHours(mpxj.getDelay()));
+      xml.setRemainingLag(getDurationInHours(mpxj.getRemainingDelay()));
 
       PmxmlUnitsHelper unitsHelper = new PmxmlUnitsHelper(mpxj);
       xml.setPlannedUnits(unitsHelper.getPlannedUnits());

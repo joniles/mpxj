@@ -259,7 +259,7 @@ public final class MSPDIWriter extends AbstractProjectWriter
          writeAssignments(project);
          writeOutlineCodes(project);
 
-         marshaller.marshal(m_factory.createProject(project), stream);
+         MarshallerHelper.marshal(marshaller, m_factory.createProject(project), stream);
       }
 
       catch (JAXBException ex)
@@ -269,6 +269,7 @@ public final class MSPDIWriter extends AbstractProjectWriter
 
       finally
       {
+         DatatypeConverter.clearContext();
          m_projectFile = null;
          m_factory = null;
          m_customFieldValueItems = null;
@@ -617,7 +618,7 @@ public final class MSPDIWriter extends AbstractProjectWriter
       // 1. It is a derived calendar
       // 2. It's not the base calendar for any other derived calendars
       // 3. It is associated with exactly one resource
-      return calendar != null && calendar.isDerived() && !calendar.isParent() && resourceCalendarMap.computeIfAbsent(m_calendarMapper.getUniqueID(calendar), k -> Collections.emptyList()).size() == 1;
+      return calendar != null && calendar.isDerived() && !calendar.isParent() && resourceCalendarMap.computeIfAbsent(calendar.getUniqueID(), k -> Collections.emptyList()).size() == 1;
    }
 
    /**
@@ -1546,8 +1547,11 @@ public final class MSPDIWriter extends AbstractProjectWriter
       }
       else
       {
+         // Leveling Delay is represented in an MSPDI file in 10ths of Elapsed Minutes.
+         // MPXJ stores the Leveling Delay using the display format (e.g. Elapsed Days).
+         // We convert this value to 10ths of Elapsed Minutes here.
          Duration levelingDelay = mpx.getLevelingDelay();
-         double tenthMinutes = 10.0 * Duration.convertUnits(levelingDelay.getDuration(), levelingDelay.getUnits(), TimeUnit.MINUTES, m_projectFile.getProjectProperties()).getDuration();
+         double tenthMinutes = 10.0 * Duration.convertUnits(levelingDelay.getDuration(), levelingDelay.getUnits(), TimeUnit.ELAPSED_MINUTES, m_projectFile.getProjectProperties()).getDuration();
          xml.setLevelingDelay(BigInteger.valueOf((long) tenthMinutes));
          // We're assuming that the caller has configured the leveling delay with the correct units,
          // so we're not using the leveling delay format attribute of the task.
@@ -2308,6 +2312,11 @@ public final class MSPDIWriter extends AbstractProjectWriter
       for (int index = 0; index < TIMEPHASED_BASELINE_COST_TYPES.length; index++)
       {
          writeAssignmentTimephasedCostData(assignmentID, list, mpx.getRawTimephasedBaselineCost(index), TIMEPHASED_BASELINE_COST_TYPES[index]);
+      }
+
+      if (m_projectFile.getProjectProperties().getEditableActualCosts())
+      {
+         writeAssignmentTimephasedCostData(assignmentID, list, mpx.getRawTimephasedActualCost(), 6);
       }
    }
 

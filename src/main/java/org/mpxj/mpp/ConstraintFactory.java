@@ -49,9 +49,7 @@ class ConstraintFactory
          //         FixedMeta consFixed2Meta = new FixedMeta(new DocumentInputStream(((DocumentEntry) consDir.getEntry("Fixed2Meta"))), 9);
          //         FixedData consFixed2Data = new FixedData(consFixed2Meta, 48, getEncryptableInputStream(consDir, "Fixed2Data"));
 
-         int count = consFixedMeta.getAdjustedItemCount();
-         int lastConstraintID = -1;
-
+         int count = consFixedMeta.getItemCount();
          ProjectProperties properties = file.getProjectProperties();
          EventManager eventManager = file.getEventManager();
 
@@ -87,16 +85,20 @@ class ConstraintFactory
                continue;
             }
 
-            int constraintID = ByteArrayHelper.getInt(data, 0);
-            if (constraintID <= lastConstraintID)
+            int taskID1 = ByteArrayHelper.getInt(data, 4);
+            int taskID2 = ByteArrayHelper.getInt(data, 8);
+
+            //
+            // Relationships to/from the project summary task are not valid
+            //
+            if (taskID1 == 0 || taskID2 == 0)
             {
                continue;
             }
 
-            lastConstraintID = constraintID;
-            int taskID1 = ByteArrayHelper.getInt(data, 4);
-            int taskID2 = ByteArrayHelper.getInt(data, 8);
-
+            //
+            // Circular relationships are not valid.
+            //
             if (taskID1 == taskID2)
             {
                continue;
@@ -114,7 +116,7 @@ class ConstraintFactory
                   .predecessorTask(task1)
                   .type(RelationType.getInstance(ByteArrayHelper.getShort(data, 12)))
                   .lag(MPPUtility.getAdjustedDuration(properties, ByteArrayHelper.getInt(data, durationOffset), MPPUtility.getDurationTimeUnits(ByteArrayHelper.getShort(data, durationUnitsOffset))))
-                  .uniqueID(Integer.valueOf(constraintID)));
+                  .uniqueID(Integer.valueOf(ByteArrayHelper.getInt(data, 0))));
                eventManager.fireRelationReadEvent(relation);
             }
          }

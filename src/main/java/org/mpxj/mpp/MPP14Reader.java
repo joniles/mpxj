@@ -40,6 +40,7 @@ import java.util.UUID;
 import org.apache.poi.poifs.filesystem.DirectoryEntry;
 import org.apache.poi.poifs.filesystem.DocumentEntry;
 import org.apache.poi.poifs.filesystem.DocumentInputStream;
+import org.mpxj.AssignmentField;
 import org.mpxj.Duration;
 import org.mpxj.EventManager;
 import org.mpxj.FieldContainer;
@@ -63,6 +64,7 @@ import org.mpxj.common.ByteArrayHelper;
 import org.mpxj.common.FieldTypeHelper;
 import org.mpxj.common.InputStreamHelper;
 import org.mpxj.common.LocalDateTimeHelper;
+import org.mpxj.common.MPPAssignmentField;
 import org.mpxj.common.MicrosoftProjectConstants;
 import org.mpxj.common.NumberHelper;
 
@@ -825,6 +827,39 @@ final class MPP14Reader implements MPPVariantReader
    }
 
    /**
+    * Where earlier slots are zero-length duplicates of this slot (same data offsets in both
+    * FixedMeta and Fixed2Meta), Project takes the bit flags from the earliest one (#989).
+    *
+    * @param meta1 task FixedMeta
+    * @param data1 task FixedData
+    * @param meta2 task Fixed2Meta
+    * @param data2 task Fixed2Data
+    * @param index slot selected by createTaskMap
+    * @return slot to read metadata from
+    */
+   private int resolveTaskDataMetaIndex(FixedMeta meta1, FixedData data1, FixedMeta meta2, FixedData data2, int index)
+   {
+      while (index > 3 && isZeroLengthDuplicate(meta1, data1, index) && isZeroLengthDuplicate(meta2, data2, index) && (ByteArrayHelper.getInt(meta1.getByteArrayValue(index - 1), 0) & 0x06) == 0)
+      {
+         --index;
+      }
+      return index;
+   }
+
+   /**
+    * Determine if the metadata at the supplied index is a zero length duplicate.
+    *
+    * @param meta fixed meta
+    * @param data fixed data
+    * @param index index to test
+    * @return true if the entry at this index is a zero length duplicate
+    */
+   private boolean isZeroLengthDuplicate(FixedMeta meta, FixedData data, int index)
+   {
+      return data.getByteArrayValue(index - 1) == null && ByteArrayHelper.getInt(meta.getByteArrayValue(index - 1), 4) == ByteArrayHelper.getInt(meta.getByteArrayValue(index), 4);
+   }
+
+   /**
     * This method maps the task unique identifiers to their index number
     * within the FixedData block.
     *
@@ -1055,7 +1090,8 @@ final class MPP14Reader implements MPPVariantReader
          }
 
          data = taskFixedData.getByteArrayValue(offset.intValue());
-         metaData = taskFixedMeta.getByteArrayValue(offset.intValue());
+         int metaIndex = resolveTaskDataMetaIndex(taskFixedMeta, taskFixedData, taskFixed2Meta, taskFixed2Data, offset.intValue());
+         metaData = taskFixedMeta.getByteArrayValue(metaIndex);
          Integer id = Integer.valueOf(ByteArrayHelper.getInt(data, fieldMap.getFixedDataOffset(TaskField.ID)));
 
          if (data.length == NULL_TASK_BLOCK_SIZE)
@@ -1086,7 +1122,7 @@ final class MPP14Reader implements MPPVariantReader
          //MPPUtility.dataDump(metaData, true, true, true, true, true, true, true);
          //MPPUtility.varDataDump(taskVarData, id, true, true, true, true, true, true);
 
-         metaData2 = taskFixed2Meta.getByteArrayValue(offset.intValue());
+         metaData2 = taskFixed2Meta.getByteArrayValue(metaIndex);
          byte[] data2 = taskFixed2Data.getByteArrayValue(offset.intValue());
          //System.out.println (ByteArrayHelper.hexdump(metaData2, false, 16, ""));
          //System.out.println(ByteArrayHelper.hexdump(data2, false, 16, ""));
@@ -1563,7 +1599,7 @@ final class MPP14Reader implements MPPVariantReader
       FixedMeta rscFixed2Meta = new FixedMeta(new DocumentInputStream(((DocumentEntry) rscDir.getEntry("Fixed2Meta"))), rscFixedData, 50, 51);
       FixedData rscFixed2Data = new FixedData(rscFixed2Meta, m_inputStreamFactory.getInstance(rscDir, "Fixed2Data"));
 
-      //System.out.println(rscVarMeta);
+      //System.out.println(rscVarMeta.toString(fieldMap));
       //System.out.println(rscVarData);
       //System.out.println(rscFixedMeta);
       //System.out.println(rscFixedData);
@@ -1592,7 +1628,15 @@ final class MPP14Reader implements MPPVariantReader
          resourceTypeOffset = 12;
          resourceTypeMask = 0x10;
          metaDataBitFlags = PROJECT2013_RESOURCE_META_DATA_BIT_FLAGS;
-         metaData2BitFlags = PROJECT2013_RESOURCE_META_DATA2_BIT_FLAGS;
+
+         if (rscFixed2Meta.getItemCount() == 0 || rscFixed2Meta.getByteArrayValue(0).length == 50)
+         {
+            metaData2BitFlags = PROJECT2013_RESOURCE_META_DATA2_50_BYTE_BIT_FLAGS;
+         }
+         else
+         {
+            metaData2BitFlags = PROJECT2013_RESOURCE_META_DATA2_51_BYTE_BIT_FLAGS;
+         }
       }
       else
       {
@@ -1719,6 +1763,9 @@ final class MPP14Reader implements MPPVariantReader
       FieldMap enterpriseCustomFieldMap = new FieldMap14(m_file);
       enterpriseCustomFieldMap.createEnterpriseCustomFieldMap(m_projectProps, FieldTypeClass.ASSIGNMENT);
 
+      FieldMap alternateVarDataMap = new FieldMap14(m_file);
+      alternateVarDataMap.createVarDataFieldMap(ALTERNATE_VAR_DATA);
+
       DirectoryEntry assnDir = (DirectoryEntry) m_projectDir.getEntry("TBkndAssn");
       VarMeta assnVarMeta = new VarMeta12(new DocumentInputStream(((DocumentEntry) assnDir.getEntry("VarMeta"))));
       Var2Data assnVarData = new Var2Data(m_file, assnVarMeta, new DocumentInputStream(((DocumentEntry) assnDir.getEntry("Var2Data"))));
@@ -1727,8 +1774,11 @@ final class MPP14Reader implements MPPVariantReader
       FixedData assnFixedData2 = new FixedData(48, m_inputStreamFactory.getInstance(assnDir, "Fixed2Data"));
       //FixedMeta assnFixedMeta2 = new FixedMeta(new DocumentInputStream(((DocumentEntry) assnDir.getEntry("Fixed2Meta"))), 53);
 
+      //System.out.println(assnVarMeta.toString(fieldMap));
+      //System.out.println(assnVarData);
+
       ResourceAssignmentFactory factory = new ResourceAssignmentFactory();
-      factory.process(m_file, fieldMap, enterpriseCustomFieldMap, m_reader.getUseRawTimephasedData(), assnVarMeta, assnVarData, assnFixedMeta, assnFixedData, assnFixedData2, assnFixedMeta.getItemCount());
+      factory.process(m_file, fieldMap, enterpriseCustomFieldMap, alternateVarDataMap, m_reader.getUseRawTimephasedData(), assnVarMeta, assnVarData, assnFixedMeta, assnFixedData, assnFixedData2, assnFixedMeta.getItemCount(), false);
    }
 
    /**
@@ -2196,10 +2246,16 @@ final class MPP14Reader implements MPPVariantReader
       new MppBitFlag(ResourceField.GENERIC, 32, 0x04000000, Boolean.FALSE, Boolean.TRUE),
    };
 
-   private static final MppBitFlag[] PROJECT2013_RESOURCE_META_DATA2_BIT_FLAGS = {
+   private static final MppBitFlag[] PROJECT2013_RESOURCE_META_DATA2_50_BYTE_BIT_FLAGS = {
       new MppBitFlag(ResourceField.BUDGET, 8, 0x40, Boolean.FALSE, Boolean.TRUE),
       new MppBitFlag(ResourceField.TYPE, 8, 0x10, ResourceType.MATERIAL, ResourceType.COST),
       new MppBitFlag(ResourceField.GENERIC, 32, 0x10000000, Boolean.FALSE, Boolean.TRUE),
+   };
+
+   private static final MppBitFlag[] PROJECT2013_RESOURCE_META_DATA2_51_BYTE_BIT_FLAGS = {
+      new MppBitFlag(ResourceField.BUDGET, 8, 0x40, Boolean.FALSE, Boolean.TRUE),
+      new MppBitFlag(ResourceField.TYPE, 8, 0x10, ResourceType.MATERIAL, ResourceType.COST),
+      new MppBitFlag(ResourceField.GENERIC, 32, 0x80000000, Boolean.FALSE, Boolean.TRUE),
    };
 
    private static final MppBitFlag[] PROJECT2010_RESOURCE_META_DATA_BIT_FLAGS = {
@@ -2248,4 +2304,18 @@ final class MPP14Reader implements MPPVariantReader
       new MppBitFlag(ResourceField.FLAG19, 24, 0x08000, Boolean.FALSE, Boolean.TRUE),
       new MppBitFlag(ResourceField.FLAG20, 24, 0x10000, Boolean.FALSE, Boolean.TRUE)
    };
+
+   private static final Map<FieldType, Integer> ALTERNATE_VAR_DATA = new HashMap<>();
+   static
+   {
+      AssignmentField[] array = MPPAssignmentField.getAlternateFieldArray();
+      for (int loop = 0; loop < array.length; loop++)
+      {
+         AssignmentField type = array[loop];
+         if (type != null)
+         {
+            ALTERNATE_VAR_DATA.put(type, Integer.valueOf(0x4000 + loop));
+         }
+      }
+   }
 }

@@ -24,7 +24,7 @@
 package org.mpxj.common;
 
 import java.math.BigInteger;
-import java.util.Arrays;
+import java.util.DoubleSummaryStatistics;
 
 /**
  * This class contains utility methods for handling Number objects and
@@ -42,6 +42,19 @@ public final class NumberHelper
    public static final int getInt(Number value)
    {
       return (value == null ? 0 : value.intValue());
+   }
+
+   /**
+    * This method retrieves an int value from a BigINteger instance. It
+    * returns zero by default if a null value is supplied.
+    * Will raise an exception in the case of an overflow.
+    *
+    * @param value Number instance
+    * @return int value
+    */
+   public static final int getInt(BigInteger value)
+   {
+      return (value == null ? 0 : value.intValueExact());
    }
 
    /**
@@ -105,6 +118,23 @@ public final class NumberHelper
          }
       }
       return (result);
+   }
+
+   /**
+    * Utility method used to convert a BigInteger into an Integer.
+    * Will raise an exception in the case of an overflow.
+    *
+    * @param value Number instance
+    * @return Integer instance
+    */
+   public static final Integer getInteger(BigInteger value)
+   {
+      Integer result = null;
+      if (value != null)
+      {
+         result = Integer.valueOf(value.intValueExact());
+      }
+      return result;
    }
 
    /**
@@ -287,7 +317,16 @@ public final class NumberHelper
     */
    public static Double sumAsDouble(Number... values)
    {
-      return Double.valueOf(Arrays.stream(values).mapToDouble(NumberHelper::getDouble).sum());
+      // The same compensated summation DoubleStream.sum performs, without the pipeline it builds
+      // per call. Delegating rather than copying keeps the two in step: the convention they share
+      // changed after Java 8, where both add the compensation rather than subtracting it.
+      DoubleSummaryStatistics summary = new DoubleSummaryStatistics();
+      for (Number value : values)
+      {
+         summary.accept(getDouble(value));
+      }
+
+      return getDouble(summary.getSum());
    }
 
    public static final Double DOUBLE_ZERO = Double.valueOf(0);

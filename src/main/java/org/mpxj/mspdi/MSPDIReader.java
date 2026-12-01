@@ -162,9 +162,14 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
       {
          throw new MPXJException("Failed to parse file", ex);
       }
+
+      finally
+      {
+         DatatypeConverter.clearContext();
+      }
    }
 
-   void read(ProjectFile projectFile, Project project)
+   void read(ProjectFile projectFile, Project project) throws MPXJException
    {
       try
       {
@@ -338,6 +343,41 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
       properties.setUpdatingTaskStatusUpdatesResourceStatus(BooleanHelper.getBoolean(project.isTaskUpdatesResource()));
       properties.setWeekStartDay(DatatypeConverter.parseDay(project.getWeekStartDay()));
       updateScheduleSource(properties);
+      validateProperties(properties);
+   }
+
+   /**
+    * Validate the project properties.
+    *
+    * @param properties project properties
+    */
+   private void validateProperties(ProjectProperties properties)
+   {
+      int minutesPerDay = NumberHelper.getInt(properties.getMinutesPerDay());
+      if (minutesPerDay < 0 || minutesPerDay > 1440)
+      {
+         IllegalArgumentException ex = new IllegalArgumentException(properties.getMinutesPerDay() + " Minutes Per Day is outside the range 0..1440");
+         if (!m_ignoreErrors)
+         {
+            throw ex;
+         }
+
+         m_projectFile.addIgnoredError(ex);
+         properties.setMinutesPerDay(Integer.valueOf(Math.max(0, Math.min(minutesPerDay, 1440))));
+      }
+
+      int daysPerMonth = NumberHelper.getInt(properties.getDaysPerMonth());
+      if (daysPerMonth < 0 || daysPerMonth > 31)
+      {
+         IllegalArgumentException ex = new IllegalArgumentException(properties.getDaysPerMonth() + " Days Per Month is outside the range 0..31");
+         if (!m_ignoreErrors)
+         {
+            throw ex;
+         }
+
+         m_projectFile.addIgnoredError(ex);
+         properties.setDaysPerMonth(Integer.valueOf(Math.max(0, Math.min(daysPerMonth, 31))));
+      }
    }
 
    /**
@@ -408,19 +448,47 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
     * @param baseCalendars list of calendars and base calendar IDs
     * @param map map of calendar ID values and calendar objects
     */
-   private static void updateBaseCalendarNames(List<Pair<ProjectCalendar, BigInteger>> baseCalendars, HashMap<BigInteger, ProjectCalendar> map)
+   private void updateBaseCalendarNames(List<Pair<ProjectCalendar, BigInteger>> baseCalendars, HashMap<BigInteger, ProjectCalendar> map)
    {
       for (Pair<ProjectCalendar, BigInteger> pair : baseCalendars)
       {
          ProjectCalendar cal = pair.getFirst();
          BigInteger baseCalendarID = pair.getSecond();
          ProjectCalendar baseCal = map.get(baseCalendarID);
-         if (baseCal != null)
+         if (baseCal != null && childIsNotParent(cal, baseCal))
          {
             cal.setParent(baseCal);
          }
       }
+   }
 
+   /**
+    * Ensure that we're not creating a cycle by creating a parent-child relationship.
+    *
+    * @param child child calendar
+    * @param parent potential parent calendar
+    * @return true if there is no cycle created
+    */
+   private boolean childIsNotParent(ProjectCalendar child, ProjectCalendar parent)
+   {
+      int calendarCount = m_projectFile.getCalendars().size();
+      while (parent != null)
+      {
+         parent = parent.getParent();
+         if (child == parent)
+         {
+            // The child is directly or indirectly a parent of parent
+            return false;
+         }
+
+         if (--calendarCount == 0)
+         {
+            // Avoid looping forever if there is some cycle we haven't detected
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
@@ -880,14 +948,38 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
     * @param project Root node of the MSPDI file
     * @param calendarMap Map of calendar UIDs to names
     */
-   private void readResources(Project project, HashMap<BigInteger, ProjectCalendar> calendarMap)
+   private void readResources(Project project, HashMap<BigInteger, ProjectCalendar> calendarMap) throws MPXJException
    {
       Project.Resources resources = project.getResources();
-      if (resources != null)
+      if (resources == null)
       {
-         for (Project.Resources.Resource resource : resources.getResource())
+         return;
+      }
+
+      resources.getResource().forEach(r -> readResource(r, calendarMap));
+
+      validateResources();
+   }
+
+   /**
+    * Validate the resources.
+    */
+   private void validateResources() throws MPXJException
+   {
+      // Lack of a valid Unique ID may cause issues when project data is written.
+      List<Resource> nullUidResources = m_projectFile.getResources().stream().filter(r -> r.getUniqueID() == null).collect(Collectors.toList());
+      if (!nullUidResources.isEmpty())
+      {
+         if (m_ignoreErrors)
          {
-            readResource(resource, calendarMap);
+            // If we're ignoring errors, generate unique ID values
+            ObjectSequence sequence = m_projectFile.getProjectContext().getUniqueIdObjectSequence(Resource.class);
+            nullUidResources.forEach(r -> r.setUniqueID(sequence.getNext()));
+         }
+         else
+         {
+            // Raise an exception if we're not reporting errors
+            throw new MPXJException("Not all resources have a Unique ID value");
          }
       }
    }
@@ -1205,34 +1297,74 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
       Project.Tasks tasks = project.getTasks();
       if (tasks != null)
       {
-         int tasksWithoutIDCount = 0;
-
+         int nextID = determineInitialID(tasks);
          for (Project.Tasks.Task task : tasks.getTask())
          {
-            Task mpxjTask = readTask(task);
-            if (mpxjTask.getID() == null)
-            {
-               ++tasksWithoutIDCount;
-            }
+            nextID = updateTaskID(nextID, readTask(task));
          }
 
          for (Project.Tasks.Task task : tasks.getTask())
          {
             readPredecessors(task);
          }
-
-         //
-         // MS Project will happily read tasks from an MSPDI file without IDs,
-         // it will just generate ID values based on the task order in the file.
-         // If we find that there are no ID values present, we'll do the same.
-         //
-         if (tasksWithoutIDCount == tasks.getTask().size())
-         {
-            m_projectFile.getTasks().renumberIDs();
-         }
       }
 
       m_projectFile.updateStructure();
+   }
+
+   /**
+    * If the project ID values need to be renumbered, preserve
+    * the presence of a project summary task.
+    *
+    * @param tasks task list
+    * @return initial ID value
+    */
+   private int determineInitialID(Project.Tasks tasks)
+   {
+      int nextID;
+      if (tasks.getTask().stream().allMatch(t -> t.getID() == null))
+      {
+         // We have no ID values, if we have a UID of 0, assume that we have a project summary task
+         nextID = tasks.getTask().stream().map(Project.Tasks.Task::getUID).filter(Objects::nonNull).mapToInt(Integer::intValue).min().orElse(1);
+         if (nextID != 0)
+         {
+            nextID = 1;
+         }
+      }
+      else
+      {
+         // We have ID values, start at 1 unless we have a project summary task
+         nextID = tasks.getTask().stream().map(Project.Tasks.Task::getID).filter(Objects::nonNull).mapToInt(BigInteger::intValueExact).min().orElse(1);
+         if (nextID != 0)
+         {
+            nextID = 1;
+         }
+      }
+      return nextID;
+   }
+
+   /**
+    * Renumber missing or out-of-sequence ID values using
+    * the same logic as MS Project.
+    *
+    * @param nextID next ID to use
+    * @param mpxjTask Task instance
+    * @return updated ID
+    */
+   private int updateTaskID(int nextID, Task mpxjTask)
+   {
+      Integer id = mpxjTask.getID();
+
+      if (id == null || id.intValue() < nextID)
+      {
+         mpxjTask.setID(Integer.valueOf(nextID));
+      }
+      else
+      {
+         nextID = id.intValue();
+      }
+
+      return nextID + 1;
    }
 
    /**
@@ -1345,7 +1477,9 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
             double duration = xml.getLevelingDelay().doubleValue();
             if (duration != 0)
             {
-               mpx.setLevelingDelay(Duration.convertUnits(duration / 10, TimeUnit.MINUTES, mpx.getLevelingDelayFormat(), m_projectFile.getProjectProperties()));
+               // Leveling Delay is represented in the MSPDI file in Elapsed 10ths of Minutes.
+               // We convert and store the value in MPXJ using the specified display format (e.g. Elapsed Days).
+               mpx.setLevelingDelay(Duration.convertUnits(duration / 10, TimeUnit.ELAPSED_MINUTES, mpx.getLevelingDelayFormat(), m_projectFile.getProjectProperties()));
             }
          }
 
@@ -1961,102 +2095,111 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
    {
       BigInteger taskUID = assignment.getTaskUID();
       BigInteger resourceUID = assignment.getResourceUID();
-      if (taskUID != null && resourceUID != null)
+      if (taskUID == null || resourceUID == null)
       {
-         Task task = m_projectFile.getTaskByUniqueID(Integer.valueOf(taskUID.intValue()));
-         if (task != null)
+         return;
+      }
+
+      Task task = m_projectFile.getTaskByUniqueID(Integer.valueOf(taskUID.intValue()));
+      if (task == null)
+      {
+         return;
+      }
+
+      ResourceAssignment mpx = task.addResourceAssignment(m_projectFile.getResourceByUniqueID(Integer.valueOf(resourceUID.intValue())));
+      ProjectCalendar calendar = mpx.getEffectiveCalendar();
+
+      List<TimephasedWork> timephasedComplete = readTimephasedWork(calendar, assignment, 2);
+      List<TimephasedWork> timephasedPlanned = readTimephasedWork(calendar, assignment, 1);
+
+      mpx.setActualCost(DatatypeConverter.parseCurrency(assignment.getActualCost()));
+      mpx.setActualFinish(assignment.getActualFinish());
+      mpx.setActualOvertimeCost(DatatypeConverter.parseCurrency(assignment.getActualOvertimeCost()));
+      mpx.setActualOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getActualOvertimeWork()));
+      //assignment.getActualOvertimeWorkProtected()
+      mpx.setActualStart(assignment.getActualStart());
+      //assignment.getActualWorkProtected()
+      mpx.setACWP(DatatypeConverter.parseCurrency(assignment.getACWP()));
+      mpx.setBCWP(DatatypeConverter.parseCurrency(assignment.getBCWP()));
+      mpx.setBCWS(DatatypeConverter.parseCurrency(assignment.getBCWS()));
+      //assignment.getBookingType()
+      mpx.setBudgetCost(DatatypeConverter.parseCurrency(assignment.getBudgetCost()));
+      mpx.setBudgetWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getBudgetWork()));
+      mpx.setCost(DatatypeConverter.parseCurrency(assignment.getCost()));
+      mpx.setCostRateTableIndex(NumberHelper.getInt(assignment.getCostRateTable()));
+      mpx.setCreateDate(assignment.getCreationDate());
+      mpx.setCV(DatatypeConverter.parseCurrency(assignment.getCV()));
+      mpx.setDelay(DatatypeConverter.parseDurationInTenthsOfMinutes(assignment.getDelay()));
+      mpx.setFinish(assignment.getFinish());
+      mpx.setVariableRateUnits(BooleanHelper.getBoolean(assignment.isHasFixedRateUnits()) ? null : DatatypeConverter.parseTimeUnit(assignment.getRateScale()));
+      mpx.setGUID(assignment.getGUID());
+      mpx.setHyperlink(assignment.getHyperlink());
+      mpx.setHyperlinkAddress(assignment.getHyperlinkAddress());
+      mpx.setHyperlinkSubAddress(assignment.getHyperlinkSubAddress());
+      mpx.setLevelingDelay(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getLevelingDelay(), DatatypeConverter.parseDurationTimeUnits(assignment.getLevelingDelayFormat())));
+      mpx.setNotes(assignment.getNotes());
+      mpx.setOvertimeCost(DatatypeConverter.parseCurrency(assignment.getOvertimeCost()));
+      mpx.setOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getOvertimeWork()));
+      //mpx.setPlannedCost();
+      //mpx.setPlannedWork();
+      mpx.setRegularWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRegularWork()));
+      mpx.setRemainingCost(DatatypeConverter.parseCurrency(assignment.getRemainingCost()));
+      mpx.setRemainingOvertimeCost(DatatypeConverter.parseCurrency(assignment.getRemainingOvertimeCost()));
+      mpx.setRemainingOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRemainingOvertimeWork()));
+      mpx.setResume(assignment.getResume());
+      mpx.setStart(assignment.getStart());
+      mpx.setStop(assignment.getStop());
+      mpx.setSV(DatatypeConverter.parseCurrency(assignment.getSV()));
+      mpx.setUniqueID(NumberHelper.getInteger(assignment.getUID()));
+      mpx.setUnits(DatatypeConverter.parseUnits(assignment.getUnits()));
+      mpx.setVAC(DatatypeConverter.parseCurrency(assignment.getVAC()));
+      mpx.setWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getWork()));
+      mpx.setWorkContour(assignment.getWorkContour());
+
+      mpx.getRawTimephasedActualRegularWork().addAll(timephasedComplete);
+      mpx.getRawTimephasedRemainingRegularWork().addAll(timephasedPlanned);
+
+      readAssignmentExtendedAttributes(assignment, mpx);
+
+      readAssignmentBaselines(assignment, mpx);
+
+      // Read last to ensure caching works as expected
+      mpx.setActualWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getActualWork()));
+      mpx.setRemainingWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRemainingWork()));
+      mpx.setPercentageWorkComplete(assignment.getPercentWorkComplete());
+
+      mpx.setCostVariance(DatatypeConverter.parseCurrency(assignment.getCostVariance()));
+      mpx.setWorkVariance(DatatypeConverter.parseDurationInThousanthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getWorkVariance(), TimeUnit.HOURS));
+      mpx.setStartVariance(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getStartVariance(), TimeUnit.DAYS));
+      mpx.setFinishVariance(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getFinishVariance(), TimeUnit.DAYS));
+
+      // Process baseline timephased work
+      ProjectCalendar baselineCalendar = m_projectFile.getBaselineCalendar();
+      for (Map.Entry<Integer, TimephasedWorkAssignmentFunction> entry : TIMEPHASED_BASELINE_WORK_MAP.entrySet())
+      {
+         List<TimephasedWork> timephasedData = readTimephasedWork(baselineCalendar, assignment, entry.getKey().intValue());
+         if (!timephasedData.isEmpty())
          {
-            ResourceAssignment mpx = task.addResourceAssignment(m_projectFile.getResourceByUniqueID(Integer.valueOf(resourceUID.intValue())));
-            ProjectCalendar calendar = mpx.getEffectiveCalendar();
-
-            List<TimephasedWork> timephasedComplete = readTimephasedWork(calendar, assignment, 2);
-            List<TimephasedWork> timephasedPlanned = readTimephasedWork(calendar, assignment, 1);
-
-            mpx.setActualCost(DatatypeConverter.parseCurrency(assignment.getActualCost()));
-            mpx.setActualFinish(assignment.getActualFinish());
-            mpx.setActualOvertimeCost(DatatypeConverter.parseCurrency(assignment.getActualOvertimeCost()));
-            mpx.setActualOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getActualOvertimeWork()));
-            //assignment.getActualOvertimeWorkProtected()
-            mpx.setActualStart(assignment.getActualStart());
-            //assignment.getActualWorkProtected()
-            mpx.setACWP(DatatypeConverter.parseCurrency(assignment.getACWP()));
-            mpx.setBCWP(DatatypeConverter.parseCurrency(assignment.getBCWP()));
-            mpx.setBCWS(DatatypeConverter.parseCurrency(assignment.getBCWS()));
-            //assignment.getBookingType()
-            mpx.setBudgetCost(DatatypeConverter.parseCurrency(assignment.getBudgetCost()));
-            mpx.setBudgetWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getBudgetWork()));
-            mpx.setCost(DatatypeConverter.parseCurrency(assignment.getCost()));
-            mpx.setCostRateTableIndex(NumberHelper.getInt(assignment.getCostRateTable()));
-            mpx.setCreateDate(assignment.getCreationDate());
-            mpx.setCV(DatatypeConverter.parseCurrency(assignment.getCV()));
-            mpx.setDelay(DatatypeConverter.parseDurationInTenthsOfMinutes(assignment.getDelay()));
-            mpx.setFinish(assignment.getFinish());
-            mpx.setVariableRateUnits(BooleanHelper.getBoolean(assignment.isHasFixedRateUnits()) ? null : DatatypeConverter.parseTimeUnit(assignment.getRateScale()));
-            mpx.setGUID(assignment.getGUID());
-            mpx.setHyperlink(assignment.getHyperlink());
-            mpx.setHyperlinkAddress(assignment.getHyperlinkAddress());
-            mpx.setHyperlinkSubAddress(assignment.getHyperlinkSubAddress());
-            mpx.setLevelingDelay(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getLevelingDelay(), DatatypeConverter.parseDurationTimeUnits(assignment.getLevelingDelayFormat())));
-            mpx.setNotes(assignment.getNotes());
-            mpx.setOvertimeCost(DatatypeConverter.parseCurrency(assignment.getOvertimeCost()));
-            mpx.setOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getOvertimeWork()));
-            //mpx.setPlannedCost();
-            //mpx.setPlannedWork();
-            mpx.setRegularWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRegularWork()));
-            mpx.setRemainingCost(DatatypeConverter.parseCurrency(assignment.getRemainingCost()));
-            mpx.setRemainingOvertimeCost(DatatypeConverter.parseCurrency(assignment.getRemainingOvertimeCost()));
-            mpx.setRemainingOvertimeWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRemainingOvertimeWork()));
-            mpx.setResume(assignment.getResume());
-            mpx.setStart(assignment.getStart());
-            mpx.setStop(assignment.getStop());
-            mpx.setSV(DatatypeConverter.parseCurrency(assignment.getSV()));
-            mpx.setUniqueID(NumberHelper.getInteger(assignment.getUID()));
-            mpx.setUnits(DatatypeConverter.parseUnits(assignment.getUnits()));
-            mpx.setVAC(DatatypeConverter.parseCurrency(assignment.getVAC()));
-            mpx.setWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getWork()));
-            mpx.setWorkContour(assignment.getWorkContour());
-
-            mpx.getRawTimephasedActualRegularWork().addAll(timephasedComplete);
-            mpx.getRawTimephasedRemainingRegularWork().addAll(timephasedPlanned);
-
-            readAssignmentExtendedAttributes(assignment, mpx);
-
-            readAssignmentBaselines(assignment, mpx);
-
-            // Read last to ensure caching works as expected
-            mpx.setActualWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getActualWork()));
-            mpx.setRemainingWork(DatatypeConverter.parseDuration(m_projectFile, TimeUnit.HOURS, assignment.getRemainingWork()));
-            mpx.setPercentageWorkComplete(assignment.getPercentWorkComplete());
-
-            mpx.setCostVariance(DatatypeConverter.parseCurrency(assignment.getCostVariance()));
-            mpx.setWorkVariance(DatatypeConverter.parseDurationInThousanthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getWorkVariance(), TimeUnit.HOURS));
-            mpx.setStartVariance(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getStartVariance(), TimeUnit.DAYS));
-            mpx.setFinishVariance(DatatypeConverter.parseDurationInTenthsOfMinutes(m_projectFile.getProjectProperties(), assignment.getFinishVariance(), TimeUnit.DAYS));
-
-            // Process baseline timephased work
-            ProjectCalendar baselineCalendar = m_projectFile.getBaselineCalendar();
-            for (Map.Entry<Integer, TimephasedWorkAssignmentFunction> entry : TIMEPHASED_BASELINE_WORK_MAP.entrySet())
-            {
-               List<TimephasedWork> timephasedData = readTimephasedWork(baselineCalendar, assignment, entry.getKey().intValue());
-               if (!timephasedData.isEmpty())
-               {
-                  entry.getValue().apply(mpx, timephasedData);
-               }
-            }
-
-            // Process baseline timephased cost
-            for (Map.Entry<Integer, TimephasedCostAssignmentFunction> entry : TIMEPHASED_BASELINE_COST_MAP.entrySet())
-            {
-               List<TimephasedCost> timephasedData = readTimephasedCost(assignment, entry.getKey().intValue());
-               if (!timephasedData.isEmpty())
-               {
-                  entry.getValue().apply(mpx, timephasedData);
-               }
-            }
-
-            m_eventManager.fireAssignmentReadEvent(mpx);
+            entry.getValue().apply(mpx, timephasedData);
          }
       }
+
+      // Process baseline timephased cost
+      for (Map.Entry<Integer, TimephasedCostAssignmentFunction> entry : TIMEPHASED_BASELINE_COST_MAP.entrySet())
+      {
+         List<TimephasedCost> timephasedData = readTimephasedCost(baselineCalendar, assignment, entry.getKey().intValue());
+         if (!timephasedData.isEmpty())
+         {
+            entry.getValue().apply(mpx, timephasedData);
+         }
+      }
+
+      if (m_projectFile.getProjectProperties().getEditableActualCosts())
+      {
+         mpx.getRawTimephasedActualCost().addAll(readTimephasedCost(calendar, assignment, 6));
+      }
+
+      m_eventManager.fireAssignmentReadEvent(mpx);
    }
 
    /**
@@ -2132,16 +2275,17 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
    /**
     * Reads timephased cost data.
     *
+    * @param calendar effective calendar
     * @param assignment assignment data
     * @param type flag indicating the type of timephased data to read
     * @return list of TimephasedCost instances
     */
-   private List<TimephasedCost> readTimephasedCost(Project.Assignments.Assignment assignment, int type)
+   private List<TimephasedCost> readTimephasedCost(ProjectCalendar calendar, Project.Assignments.Assignment assignment, int type)
    {
       // Note that we exclude ranges which don't have a start and end date.
       // These seem to be generated by Synchro and have a zero cost.
       // Synchro also seems to produce overlapping items, which we also fix here.
-      return fixOverlappingTimephasedItems(assignment.getTimephasedData().stream().filter(i -> NumberHelper.getInt(i.getType()) == type && i.getStart() != null && i.getFinish() != null).map(this::readTimephasedCost).collect(Collectors.toList()));
+      return fixOverlappingTimephasedItems(assignment.getTimephasedData().stream().filter(i -> NumberHelper.getInt(i.getType()) == type && i.getStart() != null && i.getFinish() != null).map(c -> readTimephasedCost(calendar, c)).collect(Collectors.toList()));
    }
 
    private TimephasedWork readTimephasedWork(ProjectCalendar calendar, TimephasedDataType item)
@@ -2188,14 +2332,24 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
       return timephasedWork;
    }
 
-   private TimephasedCost readTimephasedCost(TimephasedDataType item)
+   private TimephasedCost readTimephasedCost(ProjectCalendar calendar, TimephasedDataType item)
    {
       String value = item.getValue();
       Double currency = value == null || value.isEmpty() ? NumberHelper.DOUBLE_ZERO : Double.valueOf(item.getValue());
+      Double totalAmount = DatatypeConverter.parseCurrency(currency);
+      double hours = calendar.getWork(item.getStart(), item.getFinish(), TimeUnit.HOURS).getDuration();
+      if (hours == 0.0)
+      {
+         hours = item.getStart().until(item.getFinish(), ChronoUnit.SECONDS) / 3600.0;
+      }
+      Double amountPerHour = Double.valueOf(hours == 0.0 ? 0.0 : totalAmount.doubleValue() / hours);
+
       TimephasedCost timephasedCost = new TimephasedCost();
       timephasedCost.setStart(item.getStart());
       timephasedCost.setFinish(item.getFinish());
-      timephasedCost.setTotalAmount(DatatypeConverter.parseCurrency(currency));
+      timephasedCost.setTotalAmount(totalAmount);
+      timephasedCost.setAmountPerHour(amountPerHour);
+
       return timephasedCost;
    }
 

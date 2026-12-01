@@ -114,7 +114,7 @@ class XmlProjectReader
          m_projectFile = new ProjectFile(m_state.getContext());
          m_activityClashMap = new ClashMap();
 
-         m_projectFile.getProjectConfig().setSlackClaculator(new PrimaveraSlackCalculator());
+         m_projectFile.getProjectConfig().setSlackClaculator(new PrimaveraSlackCalculator(m_projectFile));
          m_projectFile.getProjectProperties().setFileApplication("Primavera");
          m_projectFile.getProjectProperties().setFileType("PMXML");
 
@@ -229,7 +229,7 @@ class XmlProjectReader
       properties.setEnableSummarization(BooleanHelper.getBoolean(project.isEnableSummarization()));
       properties.setActivityDefaultPricePerUnit(project.getActivityDefaultPricePerUnit());
       properties.setUpdateUnitsWhenCostsChangeOnResourceAssignments(BooleanHelper.getBoolean(project.isCostQuantityRecalculateFlag()));
-
+      properties.setRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges(BooleanHelper.getBoolean(project.isLinkPercentCompleteWithActual()));
       if (properties.getDefaultCalendar() == null)
       {
          m_projectFile.getProjectProperties().setDefaultCalendarUniqueID(properties.getActivityDefaultCalendarUniqueID());
@@ -807,6 +807,8 @@ class XmlProjectReader
             assignment.setCostAccount(m_projectFile.getCostAccounts().getByUniqueID(row.getCostAccountObjectId()));
             assignment.setRemainingEarlyStart(row.getRemainingStartDate());
             assignment.setRemainingEarlyFinish(row.getRemainingFinishDate());
+            assignment.setDelay(getDuration(row.getPlannedLag()));
+            assignment.setRemainingDelay(getDuration(row.getRemainingLag()));
 
             populateField(assignment, AssignmentField.START, AssignmentField.ACTUAL_START, AssignmentField.REMAINING_EARLY_START, AssignmentField.PLANNED_START);
             populateField(assignment, AssignmentField.FINISH, AssignmentField.ACTUAL_FINISH, AssignmentField.REMAINING_EARLY_FINISH, AssignmentField.PLANNED_FINISH);

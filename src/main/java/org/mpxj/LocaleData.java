@@ -1664,6 +1664,7 @@ public final class LocaleData extends ListResourceBundle
       RESOURCE_COLUMNS_ARRAY[ResourceField.BASELINE9_MATERIAL.getValue()] = "Baseline9 Material";
       RESOURCE_COLUMNS_ARRAY[ResourceField.BASELINE10_MATERIAL.getValue()] = "Baseline10 Material";
       RESOURCE_COLUMNS_ARRAY[ResourceField.PLANNED_COST.getValue()] = "Planned Cost";
+      RESOURCE_COLUMNS_ARRAY[ResourceField.AUTO_COMPUTE_ACTUALS.getValue()] = "Auto Compute Actuals";
 
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.START.getValue()] = "Start";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.ASSIGNMENT_UNITS.getValue()] = "Assignment Units";
@@ -1689,6 +1690,7 @@ public final class LocaleData extends ListResourceBundle
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_REMAINING_REGULAR_WORK.getValue()] = "Raw Timephased Remaining Regular Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_ACTUAL_REGULAR_WORK.getValue()] = "Raw Timephased Actual Regular Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_ACTUAL_OVERTIME_WORK.getValue()] = "Raw Timephased Actual Overtime Work";
+      ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_ACTUAL_COST.getValue()] = "Raw Timephased Actual Cost";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE_WORK.getValue()] = "Raw Timephased Baseline Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE1_WORK.getValue()] = "Raw Timephased Baseline1 Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE2_WORK.getValue()] = "Raw Timephased Baseline2 Work";
@@ -2170,7 +2172,7 @@ public final class LocaleData extends ListResourceBundle
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.DURATION8_UNITS.getValue()] = "Duration8 Units";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.DURATION9_UNITS.getValue()] = "Duration9 Units";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.DURATION10_UNITS.getValue()] = "Duration10 Units";
-      ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.TIMEPHASED_ACTUAL_IRREGULAR_WORK.getValue()] = "Timephased Actual Irregular Work";
+      ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.TIMEPHASED_ADDITIONAL_WORKING_HOURS.getValue()] = "Timephased Additional Working Hours";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_PLANNED_WORK.getValue()] = "Raw Timephased Planned Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_REMAINING_OVERTIME_WORK.getValue()] = "Raw Timephased Remaining Overtime Work";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.REMAINING_REGULAR_COST.getValue()] = "Remaining Regular Cost";
@@ -2216,6 +2218,7 @@ public final class LocaleData extends ListResourceBundle
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE8_BUDGET_COST.getValue()] = "Raw Timephased Baseline8 Budget Cost";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE9_BUDGET_COST.getValue()] = "Raw Timephased Baseline9 Budget Cost";
       ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.RAW_TIMEPHASED_BASELINE10_BUDGET_COST.getValue()] = "Raw Timephased Baseline10 Budget Cost";
+      ASSIGNMENT_COLUMNS_ARRAY[AssignmentField.ASSIGNMENT_REMAINING_DELAY.getValue()] = "Assignment Remaining Delay";
 
       CONSTRAINT_COLUMNS_ARRAY[ConstraintField.UNIQUE_ID.getValue()] = "Unique ID";
       CONSTRAINT_COLUMNS_ARRAY[ConstraintField.TASK1.getValue()] = "Task 1";
@@ -2403,6 +2406,7 @@ public final class LocaleData extends ListResourceBundle
       PROJECT_COLUMNS_ARRAY[ProjectField.ACTIVITY_PERCENT_COMPLETE_BASED_ON_ACTIVITY_STEPS.getValue()] = "Activity Percent Complete Based On Activity Steps";
       PROJECT_COLUMNS_ARRAY[ProjectField.ACTIVITY_DEFAULT_PRICE_PER_UNIT.getValue()] = "Activity Default Price Per Unit";
       PROJECT_COLUMNS_ARRAY[ProjectField.UPDATE_UNITS_WHEN_COSTS_CHANGE_ON_RESOURCE_ASSIGNMENTS.getValue()] = "Update Units When Costs Change On Resource Assignments";
+      PROJECT_COLUMNS_ARRAY[ProjectField.RECALCULATE_ACTUAL_UNITS_AND_COST_WHEN_DURATION_PERCENT_COMPLETE_CHANGES.getValue()] = "Recalculate Actual Units and Cost when Duration % Complete Changes";
    }
 
    private static final Object[][] RESOURCES = {

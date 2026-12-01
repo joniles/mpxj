@@ -1428,7 +1428,7 @@ public class PrimaveraXERFileWriter extends AbstractProjectWriter
       RESOURCE_COLUMNS.put("cost_qty_type", r -> "QT_Hour");
       RESOURCE_COLUMNS.put("ot_factor", r -> "");
       RESOURCE_COLUMNS.put("active_flag", r -> Boolean.valueOf(r.getActive()));
-      RESOURCE_COLUMNS.put("auto_compute_act_flag", r -> Boolean.TRUE);
+      RESOURCE_COLUMNS.put("auto_compute_act_flag", r -> Boolean.valueOf(r.getAutoComputeActuals()));
       RESOURCE_COLUMNS.put("def_cost_qty_link_flag", r -> Boolean.valueOf(r.getCalculateCostsFromUnits()));
       RESOURCE_COLUMNS.put("ot_flag", r -> Boolean.FALSE);
       RESOURCE_COLUMNS.put("curr_id", r -> r.getCurrencyUniqueID() == null ? CurrencyContainer.DEFAULT_CURRENCY.getUniqueID() : r.getCurrencyUniqueID());
@@ -1489,7 +1489,7 @@ public class PrimaveraXERFileWriter extends AbstractProjectWriter
       PROJECT_COLUMNS.put("add_act_remain_flag", p -> Boolean.FALSE);
       PROJECT_COLUMNS.put("act_this_per_link_flag", p -> Boolean.TRUE);
       PROJECT_COLUMNS.put("def_task_type", p -> ActivityTypeHelper.NEW_ACTIVITY_DEFAULT_TYPE);
-      PROJECT_COLUMNS.put("act_pct_link_flag", p -> Boolean.FALSE);
+      PROJECT_COLUMNS.put("act_pct_link_flag", p -> Boolean.valueOf(p.getRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges()));
       PROJECT_COLUMNS.put("critical_path_type", ProjectProperties::getCriticalActivityType);
       PROJECT_COLUMNS.put("task_code_prefix_flag", p -> Boolean.valueOf(p.getActivityIdIncrementBasedOnSelectedActivity()));
       PROJECT_COLUMNS.put("def_rollup_dates_flag", p -> Boolean.TRUE);
@@ -1666,7 +1666,7 @@ public class PrimaveraXERFileWriter extends AbstractProjectWriter
       RESOURCE_ASSIGNMENT_COLUMNS.put("target_qty_per_hr", r -> new XerUnitsHelper(r).getPlannedUnitsPerTime());
       RESOURCE_ASSIGNMENT_COLUMNS.put("act_ot_qty", ResourceAssignment::getActualOvertimeWork);
       RESOURCE_ASSIGNMENT_COLUMNS.put("act_reg_qty", PrimaveraXERFileWriter::getActualRegularWork);
-      RESOURCE_ASSIGNMENT_COLUMNS.put("relag_drtn_hr_cnt", r -> null);
+      RESOURCE_ASSIGNMENT_COLUMNS.put("relag_drtn_hr_cnt", ResourceAssignment::getRemainingDelay);
       RESOURCE_ASSIGNMENT_COLUMNS.put("ot_factor", r -> null);
       RESOURCE_ASSIGNMENT_COLUMNS.put("cost_per_qty", ResourceAssignment::getOverrideRate);
       RESOURCE_ASSIGNMENT_COLUMNS.put("target_cost", r -> CurrencyValue.getInstance(r.getPlannedCost()));
@@ -1705,8 +1705,8 @@ public class PrimaveraXERFileWriter extends AbstractProjectWriter
       COST_ACCOUNT_COLUMNS.put("acct_id", CostAccount::getUniqueID);
       COST_ACCOUNT_COLUMNS.put("parent_acct_id", CostAccount::getParentUniqueID);
       COST_ACCOUNT_COLUMNS.put("acct_seq_num", CostAccount::getSequenceNumber);
-      COST_ACCOUNT_COLUMNS.put("acct_name", CostAccount::getID);
-      COST_ACCOUNT_COLUMNS.put("acct_short_name", c -> StringHelper.stripControlCharacters(c.getName()));
+      COST_ACCOUNT_COLUMNS.put("acct_name", c -> StringHelper.stripControlCharacters(c.getName()));
+      COST_ACCOUNT_COLUMNS.put("acct_short_name", CostAccount::getID);
       COST_ACCOUNT_COLUMNS.put("acct_descr", CostAccount::getNotesObject);
    }
 

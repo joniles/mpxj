@@ -23,12 +23,16 @@
 package org.mpxj.cpm;
 
 import java.io.File;
+import java.io.PrintStream;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -70,7 +74,7 @@ public class PrimaveraSchedulerComparator
       }
       else
       {
-         test.process(target);
+         test.process(target, DEFAULT_EXCLUDED);
       }
    }
 
@@ -85,13 +89,23 @@ public class PrimaveraSchedulerComparator
    }
 
    /**
+    * Provide a PrintStream instance for output.
+    *
+    * @param printStream PrintStream instance
+    */
+   public void setPrintStream(PrintStream printStream)
+   {
+      m_printStream = printStream;
+   }
+
+   /**
     * Tell the comparator to ignore files which Microsoft Project can't read.
     *
     * @param value set of unreadable files
     */
    public void setUnreadableFiles(Set<String> value)
    {
-      m_unreadableFiles = value;
+      m_exclusions.setUnreadableFiles(value);
    }
 
    /**
@@ -102,7 +116,7 @@ public class PrimaveraSchedulerComparator
     */
    public void setUseScheduled(Set<String> value)
    {
-      m_useScheduled = value;
+      m_exclusions.setUseScheduled(value);
    }
 
    /**
@@ -113,7 +127,7 @@ public class PrimaveraSchedulerComparator
     */
    public void setExcluded(Set<String> value)
    {
-      m_excluded = value;
+      m_exclusions.setExcluded(value);
    }
 
    /**
@@ -123,7 +137,7 @@ public class PrimaveraSchedulerComparator
     */
    public void setNoWbsTest(Set<String> value)
    {
-      m_noWbsTest = value;
+      m_exclusions.setNoWbsTest(value);
    }
 
    /**
@@ -133,7 +147,7 @@ public class PrimaveraSchedulerComparator
     */
    public void setNoResourceAssignmentTest(Set<String> value)
    {
-      m_noResourceAssignmentTest = value;
+      m_exclusions.setNoResourceAssignmentTest(value);
    }
 
    /**
@@ -144,7 +158,7 @@ public class PrimaveraSchedulerComparator
     */
    public void setNoFloatTest(Set<String> value)
    {
-      m_noFloatTest = value;
+      m_exclusions.setNoFloatTest(value);
    }
 
    /**
@@ -155,7 +169,18 @@ public class PrimaveraSchedulerComparator
     */
    public void setNoLongestPathTest(Set<String> value)
    {
-      m_noLongestPathTest = value;
+      m_exclusions.setNoLongestPathTest(value);
+   }
+
+   /**
+    * Tell the comparator to ignore files which PrimaveraScheduler doesn't
+    * currently process to match P6.
+    *
+    * @param value set of excluded files
+    */
+   public void setNoPlannedTest(Set<String> value)
+   {
+      m_exclusions.setNoPlannedTest(value);
    }
 
    /**
@@ -181,26 +206,27 @@ public class PrimaveraSchedulerComparator
 
       for (File file : fileList)
       {
-         String name = file.getName().toLowerCase();
-         if (m_unreadableFiles.contains(name))
+         Excluded excluded = m_exclusions.getExcluded(file.getName().toLowerCase());
+
+         if (excluded.unreadable())
          {
             continue;
          }
 
-         if (m_useScheduled.contains(name))
+         if (excluded.useScheduled())
          {
             continue;
          }
 
          ++valid;
 
-         if (m_excluded.contains(name))
+         if (excluded.excluded())
          {
             ++skipped;
             continue;
          }
 
-         if (process(file))
+         if (process(file, excluded))
          {
             ++success;
          }
@@ -212,12 +238,12 @@ public class PrimaveraSchedulerComparator
 
       if (m_debug)
       {
-         System.out.println();
-         System.out.println("Files: " + fileList.length);
-         System.out.println("Skipped: " + skipped);
-         System.out.println("Success: " + success);
-         System.out.println("Failed: " + failed);
-         System.out.println("Success %: " + (success * 100.0 / valid));
+         println();
+         println("Files: " + fileList.length);
+         println("Skipped: " + skipped);
+         println("Success: " + success);
+         println("Failed: " + failed);
+         println("Success %: " + (success * 100.0 / valid));
       }
 
       return failed == 0;
@@ -227,13 +253,14 @@ public class PrimaveraSchedulerComparator
     * Compare a single file.
     *
     * @param file file to compare
+    * @param excluded excluded test flags
     * @return true if compared successfully
     */
-   public boolean process(File file) throws Exception
+   private boolean process(File file, Excluded excluded) throws Exception
    {
       if (m_debug)
       {
-         System.out.print("Processing " + file + " ... ");
+         print("Processing " + file + " ... ");
       }
 
       ProjectFile baselineFile = new UniversalProjectReader().read(file);
@@ -256,14 +283,13 @@ public class PrimaveraSchedulerComparator
       {
          if (m_debug)
          {
-            System.out.println("failed.");
-            System.out.println(ex.getMessage());
+            println("failed.");
+            println(ex.getMessage());
          }
          return false;
       }
 
-      String fileName = file.getName().toLowerCase();
-      return process(baselineFile, workingFile, !m_noWbsTest.contains(fileName), !m_noResourceAssignmentTest.contains(fileName), !m_noFloatTest.contains(fileName), !m_noLongestPathTest.contains(fileName));
+      return process(baselineFile, workingFile, excluded);
    }
 
    /**
@@ -271,14 +297,29 @@ public class PrimaveraSchedulerComparator
     *
     * @param baselineFile baseline project
     * @param workingFile working project
-    * @param analyseWbs true if the WBS should be analysed
-    * @param analyseResourceAssignments true if resource assignments should be analysed
-    * @param analyseFloats analyse float values if true
+    * @param excluded analysis exclusions
     * @return true if compared successfully
     */
-   public boolean process(ProjectFile baselineFile, ProjectFile workingFile, boolean analyseWbs, boolean analyseResourceAssignments, boolean analyseFloats, boolean analyseLongestPath) throws Exception
+   public boolean process(ProjectFile baselineFile, ProjectFile workingFile, Excluded excluded) throws Exception
    {
-      m_equivalentDateCount = 0;
+      // Validate the assigned project start date
+      LocalDateTime baselineStart = workingFile.getProjectProperties().getStartDate();
+      if (baselineStart == null)
+      {
+         // following the same logic used by the scheduler
+         baselineStart = workingFile.getProjectProperties().getPlannedStart();
+      }
+
+      // The scheduled file will already have a start date set
+      LocalDateTime workingStart = workingFile.getProjectProperties().getStartDate();
+      if (!baselineStart.isEqual(workingStart))
+      {
+         return false;
+      }
+
+      m_forwardEquivalentDateCount = 0;
+      m_backwardEquivalentDateCount = 0;
+      m_assignmentEquivalentDateCount = 0;
       m_forwardErrorCount = 0;
       m_backwardErrorCount = 0;
       m_assignmentErrorCount = 0;
@@ -286,14 +327,14 @@ public class PrimaveraSchedulerComparator
       for (Task baselineTask : baselineFile.getTasks())
       {
          Task workingTask = workingFile.getTaskByUniqueID(baselineTask.getUniqueID());
-         if (workingTask.getSummary() && !analyseWbs)
+         if (workingTask.getSummary() && excluded.noWbsTest())
          {
             continue;
          }
 
-         compare(baselineTask, workingTask, analyseFloats, analyseLongestPath);
+         compare(baselineTask, workingTask, excluded);
 
-         if (analyseResourceAssignments)
+         if (!excluded.noResourceAssignmentTest())
          {
             for (ResourceAssignment baselineAssignment : baselineTask.getResourceAssignments())
             {
@@ -303,34 +344,67 @@ public class PrimaveraSchedulerComparator
          }
       }
 
+      //      if (m_forwardErrorCount == 0)
+      //      {
+      //         m_forwardErrorCount = -1;
+      //      }
+
+      //      if (m_backwardErrorCount == 0)
+      //      {
+      //         m_backwardErrorCount = -1;
+      //      }
+
+      //      if (m_assignmentErrorCount == 0)
+      //      {
+      //         m_assignmentErrorCount = -1;
+      //      }
+
       if (m_forwardErrorCount == 0 && m_backwardErrorCount == 0 && m_assignmentErrorCount == 0)
       {
          if (m_debug)
          {
-            String equivalentDateCount = m_equivalentDateCount == 0 ? "" : " (" + m_equivalentDateCount + " equivalent dates)";
-            System.out.println("done." + equivalentDateCount);
+            println("done. " + getEquivalentDateCount());
          }
          return true;
       }
 
       if (m_debug)
       {
-         String equivalentDateCount = m_equivalentDateCount == 0 ? "" : " (" + m_equivalentDateCount + " equivalent dates)";
-         System.out.println("failed." + equivalentDateCount);
-         System.out.println("Project ID: " + baselineFile.getProjectProperties().getProjectID());
-         System.out.println(baselineFile.getProjectProperties().getSchedulingProgressedActivities());
-         System.out.println("Forward errors: " + m_forwardErrorCount);
-         System.out.println("Backward errors: " + m_backwardErrorCount);
-         System.out.println("Assignment errors: " + m_assignmentErrorCount);
+         println("failed. " + getEquivalentDateCount());
+         println("Project ID: " + baselineFile.getProjectProperties().getProjectID());
+         println("Scheduling Progressed Activities: " + baselineFile.getProjectProperties().getSchedulingProgressedActivities());
+         println("Forward errors: " + m_forwardErrorCount);
+         println("Backward errors: " + m_backwardErrorCount);
+         println("Assignment errors: " + m_assignmentErrorCount);
       }
 
       if (!m_directory && m_debug)
       {
-         analyseFailures(baselineFile, workingFile, analyseWbs);
-         System.out.println("DONE");
+         analyseFailures(baselineFile, workingFile, excluded);
+         println("DONE");
       }
 
       return false;
+   }
+
+   /**
+    * Report the number of equivalent dates, broken down by type.
+    *
+    * @return number of equivalent dates report
+    */
+   private String getEquivalentDateCount()
+   {
+      String forwardEquivalentDateCount = m_forwardEquivalentDateCount == 0 ? "" : m_forwardEquivalentDateCount + " forward equivalent dates";
+      String backwardEquivalentDateCount = m_backwardEquivalentDateCount == 0 ? "" : m_backwardEquivalentDateCount + " backward equivalent dates";
+      String assignmentEquivalentDateCount = m_assignmentEquivalentDateCount == 0 ? "" : m_assignmentEquivalentDateCount + " assignment equivalent dates";
+
+      if (forwardEquivalentDateCount.isEmpty() && backwardEquivalentDateCount.isEmpty() && assignmentEquivalentDateCount.isEmpty())
+      {
+         return "";
+      }
+
+      String result = Stream.of(forwardEquivalentDateCount, backwardEquivalentDateCount, assignmentEquivalentDateCount).filter(s -> !s.isEmpty()).collect(Collectors.joining(" "));
+      return "(" + result + ")";
    }
 
    /**
@@ -338,9 +412,9 @@ public class PrimaveraSchedulerComparator
     *
     * @param baseline baseline task
     * @param working scheduled task
-    * @param analyseFloats analyse float values if true
+    * @param excluded analysis exclusions
     */
-   private void compare(Task baseline, Task working, boolean analyseFloats, boolean analyseLongestPath)
+   private void compare(Task baseline, Task working, Excluded excluded)
    {
       List<DateEquality> forwardDateComparisons = Arrays.asList(
          compareDates(baseline, working, TaskField.EARLY_START),
@@ -353,16 +427,23 @@ public class PrimaveraSchedulerComparator
          compareDates(baseline, working, TaskField.REMAINING_EARLY_FINISH)
       );
 
+      List<DateEquality> plannedDateComparisons = Arrays.asList(
+         compareDates(baseline, working, TaskField.PLANNED_START),
+         compareDates(baseline, working, TaskField.PLANNED_FINISH)
+      );
+
       boolean forwardDatesFailed = forwardDateComparisons.stream().anyMatch(d -> d == DateEquality.MISMATCH);
-      boolean freeFloatFailed = analyseFloats && !compareDurations(baseline, working, TaskField.FREE_SLACK);
-      boolean totalFloatFailed = analyseFloats && !compareDurations(baseline, working, TaskField.TOTAL_SLACK);
-      boolean longestPathFailed = analyseLongestPath && baseline.getLongestPath() != working.getLongestPath();
+      boolean plannedDatesFailed = !excluded.noPlannedTest() && plannedDateComparisons.stream().anyMatch(d -> d == DateEquality.MISMATCH);
+      boolean freeFloatFailed = !excluded.noFloatTest() && !compareDurations(baseline, working, TaskField.FREE_SLACK);
+      boolean totalFloatFailed = !excluded.noFloatTest() && !compareDurations(baseline, working, TaskField.TOTAL_SLACK);
+      boolean longestPathFailed = !excluded.noLongestPathTest() && baseline.getLongestPath() != working.getLongestPath();
+      boolean plannedDurationFailed = !excluded.noPlannedTest() && !baseline.getSummary() && !compareDurations(baseline, working, TaskField.PLANNED_DURATION);
       boolean actualDurationFailed = !baseline.getSummary() && !compareDurations(baseline, working, TaskField.ACTUAL_DURATION);
       boolean remainingDurationFailed = !baseline.getSummary() && !compareDurations(baseline, working, TaskField.REMAINING_DURATION);
       boolean atCompletionDurationFailed = !baseline.getSummary() && !compareDurations(baseline, working, TaskField.DURATION);
       boolean durationPercentCompleteFailed = !baseline.getSummary() && !compareNumbers(baseline, working, TaskField.PERCENT_COMPLETE);
 
-      if (forwardDatesFailed || freeFloatFailed || totalFloatFailed || longestPathFailed || actualDurationFailed || remainingDurationFailed || atCompletionDurationFailed || durationPercentCompleteFailed)
+      if (forwardDatesFailed || plannedDatesFailed || freeFloatFailed || totalFloatFailed || longestPathFailed || plannedDurationFailed || actualDurationFailed || remainingDurationFailed || atCompletionDurationFailed || durationPercentCompleteFailed)
       {
          ++m_forwardErrorCount;
       }
@@ -380,9 +461,18 @@ public class PrimaveraSchedulerComparator
          ++m_backwardErrorCount;
       }
 
-      m_equivalentDateCount += (int) Stream.concat(forwardDateComparisons.stream(), backwardDateComparisons.stream())
+      m_forwardEquivalentDateCount += (int) forwardDateComparisons.stream()
          .filter(d -> d == DateEquality.EQUIVALENT)
          .count();
+
+      m_forwardEquivalentDateCount += (int) plannedDateComparisons.stream()
+         .filter(d -> d == DateEquality.EQUIVALENT)
+         .count();
+
+      m_backwardEquivalentDateCount += (int) backwardDateComparisons.stream()
+         .filter(d -> d == DateEquality.EQUIVALENT)
+         .count();
+
    }
 
    /**
@@ -414,7 +504,8 @@ public class PrimaveraSchedulerComparator
       }
 
       ProjectCalendar calendar = baseline.getEffectiveCalendar();
-      boolean result = calendar.getNextWorkStart(workingDate).isEqual(baselineDate) || calendar.getNextWorkStart(baselineDate).isEqual(workingDate);
+      //boolean result = calendar.getNextWorkStart(workingDate).isEqual(baselineDate) || calendar.getNextWorkStart(baselineDate).isEqual(workingDate);
+      boolean result = calendar.getNextWorkStart(workingDate).isEqual(calendar.getNextWorkStart(baselineDate));
       if (result)
       {
          return DateEquality.EQUIVALENT;
@@ -464,6 +555,14 @@ public class PrimaveraSchedulerComparator
       return baselineDuration.getUnits() == workingDuration.getUnits() && baselineDurationValue == workingDurationValue;
    }
 
+   /**
+    * Compare numeric values.
+    *
+    * @param baseline baseline task
+    * @param working working task
+    * @param field field to compare
+    * @return true if the numeric values match
+    */
    private boolean compareNumbers(Task baseline, Task working, TaskField field)
    {
       Number baselineObject = (Number) baseline.get(field);
@@ -491,9 +590,9 @@ public class PrimaveraSchedulerComparator
     *
     * @param baselineFile baseline for comparison
     * @param workingFile working file for comparison
-    * @param analyseWbs true if the WBS should be compared
+    * @param excluded analysis exclusions
     */
-   private void analyseFailures(ProjectFile baselineFile, ProjectFile workingFile, boolean analyseWbs) throws CycleException
+   private void analyseFailures(ProjectFile baselineFile, ProjectFile workingFile, Excluded excluded) throws CycleException
    {
       List<Task> activities = new DepthFirstGraphSort(workingFile, PrimaveraScheduler::isActivity).sort();
       List<Task> levelOfEffortActivities = new DepthFirstGraphSort(workingFile, PrimaveraScheduler::isLevelOfEffortActivity).sort();
@@ -509,7 +608,7 @@ public class PrimaveraSchedulerComparator
          levelOfEffortActivities.forEach(a -> analyseForwardError(baselineFile, a));
          wbsSummaryActivities.forEach(a -> analyseForwardError(baselineFile, a));
 
-         if (analyseWbs)
+         if (!excluded.noWbsTest())
          {
             wbs.forEach(a -> analyseForwardError(baselineFile, a));
          }
@@ -523,10 +622,15 @@ public class PrimaveraSchedulerComparator
          levelOfEffortActivities.forEach(a -> analyseBackwardError(baselineFile, a));
          wbsSummaryActivities.forEach(a -> analyseBackwardError(baselineFile, a));
 
-         if (analyseWbs)
+         if (!excluded.noWbsTest())
          {
             wbs.forEach(a -> analyseBackwardError(baselineFile, a));
          }
+      }
+
+      if (m_assignmentErrorCount != 0)
+      {
+         workingFile.getResourceAssignments().forEach(a -> analyseAssignmentError(baselineFile, a));
       }
    }
 
@@ -547,31 +651,39 @@ public class PrimaveraSchedulerComparator
       DateEquality actualFinishFail = compareDates(baseline, working, TaskField.ACTUAL_FINISH);
       DateEquality remainingEarlyStartFail = compareDates(baseline, working, TaskField.REMAINING_EARLY_START);
       DateEquality remainingEarlyFinishFail = compareDates(baseline, working, TaskField.REMAINING_EARLY_FINISH);
+      DateEquality plannedStartFail = compareDates(baseline, working, TaskField.PLANNED_START);
+      DateEquality plannedFinishFail = compareDates(baseline, working, TaskField.PLANNED_FINISH);
+
       boolean freeFloatFailed = !compareDurations(baseline, working, TaskField.FREE_SLACK);
       boolean totalFloatFailed = !compareDurations(baseline, working, TaskField.TOTAL_SLACK);
       boolean longestPathFailed = baseline.getLongestPath() != working.getLongestPath();
+      boolean plannedDurationFailed = !compareDurations(baseline, working, TaskField.PLANNED_DURATION);
       boolean actualDurationFailed = !compareDurations(baseline, working, TaskField.ACTUAL_DURATION);
       boolean remainingDurationFailed = !compareDurations(baseline, working, TaskField.REMAINING_DURATION);
       boolean atCompletionDurationFailed = !compareDurations(baseline, working, TaskField.DURATION);
       boolean durationPercentCompleteFailed = !baseline.getSummary() && !compareNumbers(baseline, working, TaskField.PERCENT_COMPLETE);
 
-      System.out.println((working.getActivityID() == null ? "" : working.getActivityID() + " ") + working + " " + working.getActivityType());
-      System.out.println("Early Start: " + baseline.getEarlyStart() + " " + working.getEarlyStart() + earlyStartFail.getStatus());
-      System.out.println("Early Finish: " + baseline.getEarlyFinish() + " " + working.getEarlyFinish() + earlyFinishFail.getStatus());
-      System.out.println("Start: " + baseline.getStart() + " " + working.getStart() + startFail.getStatus());
-      System.out.println("Finish: " + baseline.getFinish() + " " + working.getFinish() + finishFail.getStatus());
-      System.out.println("Actual Start: " + baseline.getActualStart() + " " + working.getActualStart() + actualStartFail.getStatus());
-      System.out.println("Actual Finish: " + baseline.getActualFinish() + " " + working.getActualFinish() + actualFinishFail.getStatus());
-      System.out.println("Remaining Early Start: " + baseline.getRemainingEarlyStart() + " " + working.getRemainingEarlyStart() + remainingEarlyStartFail.getStatus());
-      System.out.println("Remaining Early Finish: " + baseline.getRemainingEarlyFinish() + " " + working.getRemainingEarlyFinish() + remainingEarlyFinishFail.getStatus());
-      System.out.println("Free Float: " + baseline.getFreeSlack() + " " + working.getFreeSlack() + (freeFloatFailed ? " FAIL" : ""));
-      System.out.println("Total Float: " + baseline.getTotalSlack() + " " + working.getTotalSlack() + (totalFloatFailed ? " FAIL" : ""));
-      System.out.println("Longest Path: " + baseline.getLongestPath() + " " + working.getLongestPath() + (longestPathFailed ? " FAIL" : ""));
-      System.out.println("Actual Duration: " + baseline.getActualDuration() + " " + working.getActualDuration() + (actualDurationFailed ? " FAIL" : ""));
-      System.out.println("Remaining Duration: " + baseline.getRemainingDuration() + " " + working.getRemainingDuration() + (remainingDurationFailed ? " FAIL" : ""));
-      System.out.println("At Completion Duration: " + baseline.getDuration() + " " + working.getDuration() + (atCompletionDurationFailed ? " FAIL" : ""));
-      System.out.println("Duration Percent Complete: " + baseline.getPercentageComplete() + " " + working.getPercentageComplete() + (durationPercentCompleteFailed ? " FAIL" : ""));
-      System.out.println();
+      println((working.getActivityID() == null ? "" : working.getActivityID() + " ") + working + " " + working.getActivityType());
+      println("Early Start: " + baseline.getEarlyStart() + " " + working.getEarlyStart() + earlyStartFail.getStatus());
+      println("Early Finish: " + baseline.getEarlyFinish() + " " + working.getEarlyFinish() + earlyFinishFail.getStatus());
+      println("Start: " + baseline.getStart() + " " + working.getStart() + startFail.getStatus());
+      println("Finish: " + baseline.getFinish() + " " + working.getFinish() + finishFail.getStatus());
+      println("Actual Start: " + baseline.getActualStart() + " " + working.getActualStart() + actualStartFail.getStatus());
+      println("Actual Finish: " + baseline.getActualFinish() + " " + working.getActualFinish() + actualFinishFail.getStatus());
+      println("Remaining Early Start: " + baseline.getRemainingEarlyStart() + " " + working.getRemainingEarlyStart() + remainingEarlyStartFail.getStatus());
+      println("Remaining Early Finish: " + baseline.getRemainingEarlyFinish() + " " + working.getRemainingEarlyFinish() + remainingEarlyFinishFail.getStatus());
+      println("Planned Start: " + baseline.getPlannedStart() + " " + working.getPlannedStart() + plannedStartFail.getStatus());
+      println("Planned Finish: " + baseline.getPlannedFinish() + " " + working.getPlannedFinish() + plannedFinishFail.getStatus());
+
+      println("Free Float: " + baseline.getFreeSlack() + " " + working.getFreeSlack() + (freeFloatFailed ? " FAIL" : ""));
+      println("Total Float: " + baseline.getTotalSlack() + " " + working.getTotalSlack() + (totalFloatFailed ? " FAIL" : ""));
+      println("Longest Path: " + baseline.getLongestPath() + " " + working.getLongestPath() + (longestPathFailed ? " FAIL" : ""));
+      println("Planned Duration: " + baseline.getPlannedDuration() + " " + working.getPlannedDuration() + (plannedDurationFailed ? " FAIL" : ""));
+      println("Actual Duration: " + baseline.getActualDuration() + " " + working.getActualDuration() + (actualDurationFailed ? " FAIL" : ""));
+      println("Remaining Duration: " + baseline.getRemainingDuration() + " " + working.getRemainingDuration() + (remainingDurationFailed ? " FAIL" : ""));
+      println("At Completion Duration: " + baseline.getDuration() + " " + working.getDuration() + (atCompletionDurationFailed ? " FAIL" : ""));
+      println("Duration Percent Complete: " + baseline.getPercentageComplete() + " " + working.getPercentageComplete() + (durationPercentCompleteFailed ? " FAIL" : ""));
+      println();
    }
 
    /**
@@ -588,12 +700,47 @@ public class PrimaveraSchedulerComparator
       DateEquality remainingLateStartFail = compareDates(baseline, working, TaskField.REMAINING_LATE_START);
       DateEquality remainingLateFinishFail = compareDates(baseline, working, TaskField.REMAINING_LATE_FINISH);
 
-      System.out.println((working.getActivityID() == null ? "" : working.getActivityID() + " ") + working);
-      System.out.println("Late Start: " + baseline.getLateStart() + " " + working.getLateStart() + lateStartFail.getStatus());
-      System.out.println("Late Finish: " + baseline.getLateFinish() + " " + working.getLateFinish() + lateFinishFail.getStatus());
-      System.out.println("Remaining Late Start: " + baseline.getRemainingLateStart() + " " + working.getRemainingLateStart() + remainingLateStartFail.getStatus());
-      System.out.println("Remaining Late Finish: " + baseline.getRemainingLateFinish() + " " + working.getRemainingLateFinish() + remainingLateFinishFail.getStatus());
-      System.out.println();
+      println((working.getActivityID() == null ? "" : working.getActivityID() + " ") + working);
+      println("Late Start: " + baseline.getLateStart() + " " + working.getLateStart() + lateStartFail.getStatus());
+      println("Late Finish: " + baseline.getLateFinish() + " " + working.getLateFinish() + lateFinishFail.getStatus());
+      println("Remaining Late Start: " + baseline.getRemainingLateStart() + " " + working.getRemainingLateStart() + remainingLateStartFail.getStatus());
+      println("Remaining Late Finish: " + baseline.getRemainingLateFinish() + " " + working.getRemainingLateFinish() + remainingLateFinishFail.getStatus());
+      println();
+   }
+
+   /**
+    * Write debug information for an assignment error.
+    *
+    * @param baselineFile baseline for comparison
+    * @param working scheduled resource assignment
+    */
+   private void analyseAssignmentError(ProjectFile baselineFile, ResourceAssignment working)
+   {
+      ResourceAssignment baseline = baselineFile.getResourceAssignments().getByUniqueID(working.getUniqueID());
+      DateEquality startFail = compareDates(baseline, working, AssignmentField.START);
+      DateEquality finishFail = compareDates(baseline, working, AssignmentField.FINISH);
+      DateEquality actualStartFail = compareDates(baseline, working, AssignmentField.ACTUAL_START);
+      DateEquality actualFinishFail = compareDates(baseline, working, AssignmentField.ACTUAL_FINISH);
+      DateEquality remainingEarlyStartFail = compareDates(baseline, working, AssignmentField.REMAINING_EARLY_START);
+      DateEquality remainingEarlyFinishFail = compareDates(baseline, working, AssignmentField.REMAINING_EARLY_FINISH);
+      DateEquality remainingLateStartFail = compareDates(baseline, working, AssignmentField.REMAINING_LATE_START);
+      DateEquality remainingLateFinishFail = compareDates(baseline, working, AssignmentField.REMAINING_LATE_FINISH);
+      DateEquality plannedStartFail = compareDates(baseline, working, AssignmentField.PLANNED_START);
+      DateEquality plannedFinishFail = compareDates(baseline, working, AssignmentField.PLANNED_FINISH);
+
+      println(working.getUniqueID() + " " + working.getTask().getActivityID() + " " + working.getResource().getResourceID() + "." + working.getResource().getName() + " " + working);
+      println("Start: " + baseline.getStart() + " " + working.getStart() + startFail.getStatus());
+      println("Finish: " + baseline.getFinish() + " " + working.getFinish() + finishFail.getStatus());
+      println("Actual Start: " + baseline.getActualStart() + " " + working.getActualStart() + actualStartFail.getStatus());
+      println("Actual Finish: " + baseline.getActualFinish() + " " + working.getActualFinish() + actualFinishFail.getStatus());
+      println("Remaining Early Start: " + baseline.getRemainingEarlyStart() + " " + working.getRemainingEarlyStart() + remainingEarlyStartFail.getStatus());
+      println("Remaining Early Finish: " + baseline.getRemainingEarlyFinish() + " " + working.getRemainingEarlyFinish() + remainingEarlyFinishFail.getStatus());
+      println("Remaining Late Start: " + baseline.getRemainingLateStart() + " " + working.getRemainingLateStart() + remainingLateStartFail.getStatus());
+      println("Remaining Late Finish: " + baseline.getRemainingLateFinish() + " " + working.getRemainingLateFinish() + remainingLateFinishFail.getStatus());
+      println("Planned Start: " + baseline.getPlannedStart() + " " + working.getPlannedStart() + plannedStartFail.getStatus());
+      println("Planned Finish: " + baseline.getPlannedFinish() + " " + working.getPlannedFinish() + plannedFinishFail.getStatus());
+
+      println();
    }
 
    /**
@@ -628,7 +775,9 @@ public class PrimaveraSchedulerComparator
          compareDates(baseline, working, AssignmentField.REMAINING_EARLY_START),
          compareDates(baseline, working, AssignmentField.REMAINING_EARLY_FINISH),
          compareDates(baseline, working, AssignmentField.REMAINING_LATE_START),
-         compareDates(baseline, working, AssignmentField.REMAINING_LATE_FINISH)
+         compareDates(baseline, working, AssignmentField.REMAINING_LATE_FINISH),
+         compareDates(baseline, working, AssignmentField.PLANNED_START),
+         compareDates(baseline, working, AssignmentField.PLANNED_FINISH)
       );
 
       if (result.stream().anyMatch(d -> d == DateEquality.MISMATCH))
@@ -636,7 +785,7 @@ public class PrimaveraSchedulerComparator
          ++m_assignmentErrorCount;
       }
 
-      m_equivalentDateCount += (int) result.stream().filter(d -> d == DateEquality.EQUIVALENT).count();
+      m_assignmentEquivalentDateCount += (int) result.stream().filter(d -> d == DateEquality.EQUIVALENT).count();
    }
 
    /**
@@ -672,6 +821,9 @@ public class PrimaveraSchedulerComparator
       return result ? DateEquality.EQUIVALENT : DateEquality.MISMATCH;
    }
 
+   /**
+    * Enumeration representing the result of a date comparison.
+    */
    private enum DateEquality
    {
       MATCH(""),
@@ -691,17 +843,284 @@ public class PrimaveraSchedulerComparator
       private final String m_status;
    }
 
+   private void println()
+   {
+      m_printStream.println();
+   }
+
+   private void println(String value)
+   {
+      m_printStream.println(value);
+   }
+
+   private void print(String value)
+   {
+      m_printStream.print(value);
+   }
+
+   private static final class Exclusions
+   {
+      private void configure(Set<String> value, Consumer<Excluded> consumer)
+      {
+         value.stream().map(k -> m_excluded.computeIfAbsent(k, v -> new Excluded())).forEach(consumer);
+      }
+
+      /**
+       * Tell the comparator to ignore files which Microsoft Project can't read.
+       *
+       * @param value set of unreadable files
+       */
+      public void setUnreadableFiles(Set<String> value)
+      {
+         configure(value, Excluded::setUnreadable);
+      }
+
+      /**
+       * Tell the comparator to ignore files which have had new copied created
+       * following "Calculate Project" and "Save As".
+       *
+       * @param value set of scheduled files
+       */
+      public void setUseScheduled(Set<String> value)
+      {
+         configure(value, Excluded::setUseScheduled);
+      }
+
+      /**
+       * Tell the comparator to ignore files which MicrosoftScheduler doesn't
+       * currently process to match Microsoft Project.
+       *
+       * @param value set of excluded files
+       */
+      public void setExcluded(Set<String> value)
+      {
+         configure(value, Excluded::setExcluded);
+      }
+
+      /**
+       * Tell the comparator not to test the WBS in these files.
+       *
+       * @param value set of excluded files
+       */
+      public void setNoWbsTest(Set<String> value)
+      {
+         configure(value, Excluded::setNoWbsTest);
+      }
+
+      /**
+       * Tell the comparator not to test resource assignments in these files.
+       *
+       * @param value set of excluded files
+       */
+      public void setNoResourceAssignmentTest(Set<String> value)
+      {
+         configure(value, Excluded::setNoResourceAssignmentTest);
+      }
+
+      /**
+       * Tell the comparator to ignore files which PrimaveraScheduler doesn't
+       * currently process to match P6.
+       *
+       * @param value set of excluded files
+       */
+      public void setNoFloatTest(Set<String> value)
+      {
+         configure(value, Excluded::setNoFloatTest);
+      }
+
+      /**
+       * Tell the comparator to ignore files which PrimaveraScheduler doesn't
+       * currently process to match P6.
+       *
+       * @param value set of excluded files
+       */
+      public void setNoLongestPathTest(Set<String> value)
+      {
+         configure(value, Excluded::setNoLongestPathTest);
+      }
+
+      public void setNoPlannedTest(Set<String> value)
+      {
+         configure(value, Excluded::setNoPlannedTest);
+      }
+
+      public Excluded getExcluded(String name)
+      {
+         return m_excluded.getOrDefault(name, DEFAULT_EXCLUDED);
+      }
+
+      private final Map<String, Excluded> m_excluded = new HashMap<>();
+   }
+
+   /**
+    * Class holding flags to enable or disable tests.
+    */
+   public static class Excluded
+   {
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean unreadable()
+      {
+         return m_unreadable;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setUnreadable()
+      {
+         m_unreadable = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean useScheduled()
+      {
+         return m_useScheduled;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setUseScheduled()
+      {
+         m_useScheduled = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean excluded()
+      {
+         return m_excluded;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setExcluded()
+      {
+         m_excluded = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean noWbsTest()
+      {
+         return m_noWbsTest;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setNoWbsTest()
+      {
+         m_noWbsTest = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean noResourceAssignmentTest()
+      {
+         return m_noResourceAssignmentTest;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setNoResourceAssignmentTest()
+      {
+         m_noResourceAssignmentTest = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean noFloatTest()
+      {
+         return m_noFloatTest;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setNoFloatTest()
+      {
+         m_noFloatTest = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean noLongestPathTest()
+      {
+         return m_noLongestPathTest;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setNoLongestPathTest()
+      {
+         m_noLongestPathTest = true;
+      }
+
+      /**
+       * Returns true if the test is disabled.
+       *
+       * @return true if test is disabled.
+       */
+      public boolean noPlannedTest()
+      {
+         return m_noPlannedTest;
+      }
+
+      /**
+       * Disable a test.
+       */
+      public void setNoPlannedTest()
+      {
+         m_noPlannedTest = true;
+      }
+
+      private boolean m_unreadable;
+      private boolean m_useScheduled;
+      private boolean m_excluded;
+      private boolean m_noWbsTest;
+      private boolean m_noResourceAssignmentTest;
+      private boolean m_noFloatTest;
+      private boolean m_noLongestPathTest;
+      private boolean m_noPlannedTest;
+   }
+
    private boolean m_debug;
+   private PrintStream m_printStream = System.out;
    private boolean m_directory;
-   private int m_equivalentDateCount;
+   private int m_forwardEquivalentDateCount;
+   private int m_backwardEquivalentDateCount;
+   private int m_assignmentEquivalentDateCount;
    private int m_forwardErrorCount;
    private int m_backwardErrorCount;
    private int m_assignmentErrorCount;
-   private Set<String> m_unreadableFiles = Collections.emptySet();
-   private Set<String> m_useScheduled = Collections.emptySet();
-   private Set<String> m_excluded = Collections.emptySet();
-   private Set<String> m_noWbsTest = Collections.emptySet();
-   private Set<String> m_noResourceAssignmentTest = Collections.emptySet();
-   private Set<String> m_noFloatTest = Collections.emptySet();
-   private Set<String> m_noLongestPathTest = Collections.emptySet();
+   private final Exclusions m_exclusions = new Exclusions();
+
+   public static final Excluded DEFAULT_EXCLUDED = new Excluded();
 }

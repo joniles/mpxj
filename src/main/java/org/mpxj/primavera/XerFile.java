@@ -29,6 +29,8 @@ import java.nio.charset.Charset;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.ParseException;
+import java.time.DateTimeException;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -75,7 +77,15 @@ class XerFile
       int line = 1;
 
       m_tables.clear();
+
+      // Start with default symbols to avoid locale issues.
+      // These will be updated when the default currency is read.
+      DecimalFormatSymbols symbols = new DecimalFormatSymbols();
+      symbols.setDecimalSeparator('.');
+      symbols.setGroupingSeparator(',');
+
       m_numberFormat = new DecimalFormat();
+      m_numberFormat.setDecimalFormatSymbols(symbols);
       m_defaultCurrencyData = null;
       m_currencyRecords = new ArrayList<>();
 
@@ -340,16 +350,7 @@ class XerFile
             {
                case DATE:
                {
-                  try
-                  {
-                     objectValue = LocalDateTimeHelper.parseBest(m_df, fieldValue);
-                  }
-
-                  catch (DateTimeParseException ex)
-                  {
-                     objectValue = fieldValue;
-                  }
-
+                  objectValue = parseDate(fieldValue);
                   break;
                }
 
@@ -477,6 +478,96 @@ class XerFile
       return value.replace("\"\"", "\"");
    }
 
+   /**
+    * Reads a date field, taking a fast path for the shapes P6 writes. Anything else
+    * falls back to the formatter, so the formats accepted are unchanged.
+    *
+    * @param value string value
+    * @return LocalDateTime, or the original string where it cannot be read as a date
+    */
+   private Object parseDate(String value)
+   {
+      LocalDateTime fast = parseCanonicalDate(value);
+      if (fast != null)
+      {
+         return fast;
+      }
+
+      try
+      {
+         return LocalDateTimeHelper.parseBest(m_df, value);
+      }
+
+      catch (DateTimeParseException ex)
+      {
+         return value;
+      }
+   }
+
+   /**
+    * Reads "yyyy-MM-dd", "yyyy-MM-dd HH:mm" or "yyyy-MM-dd HH:mm:ss". Returns null for
+    * anything else, including out of range components and year zero, which the formatter
+    * rejects as it has no year zero in an era.
+    *
+    * @param value string value
+    * @return LocalDateTime, or null where the value is not one of those shapes
+    */
+   private static LocalDateTime parseCanonicalDate(String value)
+   {
+      int length = value.length();
+      if ((length != 10 && length != 16 && length != 19)
+         || (value.charAt(4) != '-')
+         || (value.charAt(7) != '-')
+         || (length > 10 && (value.charAt(10) != ' ' || value.charAt(13) != ':'))
+         || (length == 19 && value.charAt(16) != ':'))
+      {
+         return null;
+      }
+
+      int year = digits(value, 0, 4);
+      if (year < 1)
+      {
+         return null;
+      }
+
+      try
+      {
+         // Out of range components, and the -1 which digits returns for a non-digit, all throw here.
+         return LocalDateTime.of(year, digits(value, 5, 2), digits(value, 8, 2),
+            length > 10 ? digits(value, 11, 2) : 0,
+            length > 10 ? digits(value, 14, 2) : 0,
+            length == 19 ? digits(value, 17, 2) : 0);
+      }
+
+      catch (DateTimeException ex)
+      {
+         return null;
+      }
+   }
+
+   /**
+    * The number held by the given digits, or -1 where any of them is not a digit.
+    *
+    * @param value string value
+    * @param offset offset of the first digit
+    * @param length number of digits
+    * @return number, or -1
+    */
+   private static int digits(String value, int offset, int length)
+   {
+      int result = 0;
+      for (int index = offset; index < offset + length; index++)
+      {
+         int digit = value.charAt(index) - '0';
+         if (digit < 0 || digit > 9)
+         {
+            return -1;
+         }
+         result = (result * 10) + digit;
+      }
+      return result;
+   }
+
    private final boolean m_ignoreErrors;
    private final Set<String> m_requiredTables;
    private final Charset m_charset;
@@ -532,6 +623,7 @@ class XerFile
       FIELD_TYPE_MAP.put("act_equip_qty", DataType.DURATION);
       FIELD_TYPE_MAP.put("act_ot_cost", DataType.CURRENCY);
       FIELD_TYPE_MAP.put("act_ot_qty", DataType.DURATION);
+      FIELD_TYPE_MAP.put("act_pct_link_flag", DataType.BOOLEAN);
       FIELD_TYPE_MAP.put("act_reg_cost", DataType.CURRENCY);
       FIELD_TYPE_MAP.put("act_reg_qty", DataType.DURATION);
       FIELD_TYPE_MAP.put("act_start_date", DataType.DATE);
@@ -541,9 +633,9 @@ class XerFile
       FIELD_TYPE_MAP.put("actv_short_len", DataType.INTEGER);
       FIELD_TYPE_MAP.put("anticip_end_date", DataType.DATE);
       FIELD_TYPE_MAP.put("anticip_start_date", DataType.DATE);
-      FIELD_TYPE_MAP.put("asgnmnt_catg_id", DataType.NUMERIC);
-      FIELD_TYPE_MAP.put("asgnmnt_catg_short_len", DataType.NUMERIC);
-      FIELD_TYPE_MAP.put("asgnmnt_catg_type_id", DataType.NUMERIC);
+      FIELD_TYPE_MAP.put("asgnmnt_catg_id", DataType.INTEGER);
+      FIELD_TYPE_MAP.put("asgnmnt_catg_short_len", DataType.INTEGER);
+      FIELD_TYPE_MAP.put("asgnmnt_catg_type_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("auto_compute_act_flag", DataType.BOOLEAN);
       FIELD_TYPE_MAP.put("base_clndr_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("base_exch_rate", DataType.NUMERIC);
@@ -564,10 +656,11 @@ class XerFile
       FIELD_TYPE_MAP.put("cstr_date", DataType.DATE);
       FIELD_TYPE_MAP.put("cstr_date2", DataType.DATE);
       FIELD_TYPE_MAP.put("curr_id", DataType.INTEGER);
-      FIELD_TYPE_MAP.put("curv_id", DataType.NUMERIC);
+      FIELD_TYPE_MAP.put("curv_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("day_hr_cnt", DataType.NUMERIC);
       FIELD_TYPE_MAP.put("decimal_digit_cnt", DataType.INTEGER);
       FIELD_TYPE_MAP.put("default_flag", DataType.STRING);
+      FIELD_TYPE_MAP.put("def_cost_per_qty", DataType.NUMERIC);
       FIELD_TYPE_MAP.put("def_qty_per_hr", DataType.NUMERIC);
       FIELD_TYPE_MAP.put("driving_path_flag", DataType.STRING);
       FIELD_TYPE_MAP.put("early_end_date", DataType.DATE);
@@ -587,6 +680,7 @@ class XerFile
       FIELD_TYPE_MAP.put("lag_hr_cnt", DataType.DURATION);
       FIELD_TYPE_MAP.put("last_chng_date", DataType.STRING);
       FIELD_TYPE_MAP.put("last_recalc_date", DataType.DATE);
+      FIELD_TYPE_MAP.put("last_schedule_date", DataType.DATE);
       FIELD_TYPE_MAP.put("late_end_date", DataType.DATE);
       FIELD_TYPE_MAP.put("late_start_date", DataType.DATE);
       FIELD_TYPE_MAP.put("latitude", DataType.NUMERIC);
@@ -600,7 +694,7 @@ class XerFile
       FIELD_TYPE_MAP.put("orig_cost", DataType.CURRENCY);
       FIELD_TYPE_MAP.put("parent_acct_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("parent_actv_code_id", DataType.INTEGER);
-      FIELD_TYPE_MAP.put("parent_asgnmnt_catg_id", DataType.NUMERIC);
+      FIELD_TYPE_MAP.put("parent_asgnmnt_catg_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("parent_proj_catg_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("parent_role_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("parent_role_catg_id", DataType.INTEGER);
@@ -639,6 +733,7 @@ class XerFile
       FIELD_TYPE_MAP.put("proj_catg_short_len", DataType.INTEGER);
       FIELD_TYPE_MAP.put("proj_id", DataType.INTEGER);
       FIELD_TYPE_MAP.put("reend_date", DataType.DATE);
+      FIELD_TYPE_MAP.put("relag_drtn_hr_cnt", DataType.DURATION);
       FIELD_TYPE_MAP.put("rem_late_start_date", DataType.DATE);
       FIELD_TYPE_MAP.put("rem_late_end_date", DataType.DATE);
       FIELD_TYPE_MAP.put("remain_cost", DataType.NUMERIC);

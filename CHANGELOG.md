@@ -5,6 +5,93 @@ From version 14.0.0 onwards the `net.sf.mpxj`, `net.sf.mpxj-for-csharp` and `net
 no longer distributed. Please use the `MPXJ.Net` package instead.
 
 
+## 16.11.0 (2026-11-01)
+* Improve memory efficiency of entity attribute storage (Contributed by Petr Janeček)
+* Ensure XML files containing large numbers of predefined entities will continue to parse successfully with Java 24. (Contributed by Petr Janeček)
+* When writing PMXML files, ensure that activity codes without sequence numbers are handled correctly. (Contributed by Petr Janeček)
+* When writing PMXML and XER files, ensure that calendars derived from a parent calendar which is not present in the schedule are handled correctly. (Contributed by Petr Janeček)
+* When reading MPP files, improve validation of working time ranges. (Contributed by Varmend)
+* Fix issues with work weeks encountered when flattening calendar hierarchies. (Contributed by Varmend)
+* Improvements to interpretation of timephased actual work when reading certain MPP files. (Contributed by cupacheeno)
+* Ensure `PrimaveraScheduler` correctly handles ALAP SF predecessors. (Contributed by James Wagner)
+* Improve handling of Out-Of-Sequence progress by `PrimaveraScheduler` (Contributed by James Wagner)
+* Improve Primavera Free Slack calculation for relations with lag. (Contributed by James Wagner)
+* Improve identification of calendar exception types when reading Powerproject schedules.
+* Improve the Free Slack calculation used when reading Powerproject schedules.
+* When reading timephased data from MPP files, use the Resume date as the starting point for planned work.
+* Improve handling of timephased data representing completed work in non working hours when reading MPP files.
+* Updated to jsoup 2.23.2.
+* Updated to Jackson 2.22.4.
+
+## 16.10.0 (2026-10-05)
+* Add support for the Resource Assignment attribute Remaining Delay (also known as Remaining Lag).
+* Add support for the Resource attribute Auto Compute Actuals.
+* Ensure that Resource Assignment attributes Delay and Remaining Delay (also known as Lag and Remaining Lag) are read from and written to P6 schedules.
+* Improvements to `PrimaveraScheduler` to ensure better alignment with P6.
+* Add support for reading timephased actual costs from MPP files where the "Actual costs are always calculate by Project" option has been unchecked.
+* Add support for reading and writing timephased actual costs from MSPDI files where the "Actual costs are always calculate by Project" option has been unchecked.
+* Ensure that valid resource calendars remain attached to their resource when the unique ID is remapped when writing to an MSPDI file. (Contributed by Varmend)
+* When reading MSPDI files, improve handling of resources which do not have a Unique ID.
+* Improve handling of MSPDI files with missing or out of sequence Task ID values. (Based on a contribution by Varmend)
+* Improve handling of older Powerproject files which contain potentially malformed records.
+* Implemented Powerproject-specific slack calculations.
+
+## 16.9.0 (2026-09-24)
+* Ensure invalid data in an MSPDI file cannot result in a cycle being created between parent and child calendars.
+* Improve handling of invalid data when reading project properties from MSPDI files.
+* Improve handling of timephased data representing completed work with irregular hours when reading certain MPP files.
+* Ensure that a weekly recurrence with no selected days does not cause an endless loop. (Contributed by Varmend)
+* Updated to Jackson 2.22.3.
+
+## 16.8.0 (2026-09-23)
+* Improve handling of the `Generic` flag on resources read from certain MPP files.
+* Improve assignment of the Longest Path flag when using `PrimaveraScheduler`.
+* Improve handling of timephased data representing completed work with irregular hours when reading certain MPP files.
+* Improve handling of resource assignment custom field values when reading certain MPP files.
+* Ensure consistent behaviour when reading and writing schedule files under differing default locales.
+* When reading an XER file, ensure that the project properties Last Scheduled Date and Activity Default Price Per Unit are read correctly.
+* Avoid an exception when reading certain BK3 files with recurring calendar exceptions.
+* Improve organisation of Cost Rate Table entries when reading P6 schedules where resources are assigned to shifts.
+* Fix an `IndexOutOfBoundsException` in some circumstances when retrieving timephased cost data.
+* Ensure that out of range integer values read from MSPDI files cause an `ArithmeticException` to be thrown rather than overflowing silently. (Based on a contribution by Varmend)
+* Updated to jsoup 1.23.1.
+
+## 16.7.0 (2026-08-08)
+* When reading MPP files, improve handling of timephased data items with durations of less than one hour.
+* Read the `Task` attribute Longest Path from Asta PP files.
+* Read the `Relation` attribute Driving from Asta PP files.
+
+## 16.6.0 (2026-08-03)
+* Fix CVE-2026-103989: MPXJ writes files to a world-readable temporary directory while reading P3 PRX files, Suretrak STX files, or any other schedule which has been compressed as a zip file. There is a brief window while the schedule file is being read where a local user could access the schedule file contents from this temporary directory (with thanks to Arpit Jain).
+* Performance improvement when reading certain MPP files (Contributed by Petr Janeček).
+* Performance improvements and reduction in allocated memory when reading XER files.(Contributed by Petr Janeček).
+* Ensure Cost Account Name and ID attributes are correctly written to XER files.
+* Ignore calendar exceptions read from PMXML files which do not have a date.
+* Improvements to `PrimaveraScheduler` to ensure better alignment with P6.
+* Improvements Free Slack calculation for Primavera schedules to ensure better alignment with P6.
+* Improve timephased data generation for tasks marked as milestones.
+* Updated to Jackson 2.22.1.
+
+## 16.5.0 (2026-07-03)
+* Fix CVE-2026-65829: a vulnerability where reading malicious Primavera P3 PRX files or SureTrak STX files could result in files being written to arbitrary locations (with thanks to czTang).
+* Improve identification of deleted items when reading certain Asta Powerproject PP files.
+* Updated `PrimaveraScheduler` to support the Expected Finish attribute.
+* Improvements to `PrimaveraScheduler` to ensure better alignment with P6.
+* Updated to Jackson 2.22.0.
+* Updated to jsoup 1.22.2.
+* Updated to JUnit 5.14.4
+
+## 16.4.1 (2026-06-22)
+* Fix CVE-2026-61570: XXE vulnerability in MerlinReader (with thanks for dyingman1).
+
+## 16.4.0 (2026-06-10)
+* Ensure that Expected Finish is rolled up from activities to WBS entries when reading P6 schedules.
+* Improve accuracy of reading relationships between tasks for certain MPP files.
+* Improve handling of different duration formats used in BK3 files.
+* Correct the logic used to set the critical flag on tasks when reading BK3 files.
+* Infer start and finish slack when reading BK3 files.
+* Ignore predecessor/succesor relations involving the project summary task when reading MPP files.
+
 ## 16.3.0 (2026-06-01)
 * Improve handling of role hierarchy when reading and writing P6 projects.
 * Add support for the Update Units When Costs Change On Resource Assignment project property when reading and writing P6 projects.

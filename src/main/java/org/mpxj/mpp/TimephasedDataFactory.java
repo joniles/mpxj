@@ -50,15 +50,15 @@ final class TimephasedDataFactory
     * retrieve a set of TimephasedWork instances which represent
     * the day by day work carried out for a specific resource assignment.
     *
-    * @param calendar calendar on which date calculations are based
-    * @param resourceAssignment resource assignment
+    * @param assignment resource assignment
     * @param regularData completed work data block
-    * @param irregularData actual work in non-working time data
+    * @param additionalWorkingHoursData actual work in non-working time data
     * @return list of TimephasedWork instances
     */
-   public List<TimephasedWork> getCompleteWork(ProjectCalendar calendar, ResourceAssignment resourceAssignment, byte[] regularData, byte[] irregularData)
+   public List<TimephasedWork> getCompleteWork(ResourceAssignment assignment, byte[] regularData, byte[] additionalWorkingHoursData)
    {
-      if (calendar == null || regularData == null || regularData.length <= 26 || ByteArrayHelper.getShort(regularData, 0) == 0 || resourceAssignment.getTask().getDuration() == null || resourceAssignment.getTask().getDuration().getDuration() == 0)
+      ProjectCalendar workingCalendar = assignment.getEffectiveCalendar();
+      if (workingCalendar == null || regularData == null || regularData.length <= 26 || ByteArrayHelper.getShort(regularData, 0) == 0 || assignment.getTask().getDuration() == null || assignment.getTask().getDuration().getDuration() == 0)
       {
          // Rather than Colection.emptyList() we're returning a mutable list.
          // For the moment this will allow changes to be applied to the timephased data.
@@ -67,31 +67,16 @@ final class TimephasedDataFactory
       }
 
       // Actual/Completed Work is represented by two blocks of data. The first block
-      // contains "regular" work, i.e. work which has been performed within normal
-      // working hours. It will also contain work carried out outside of normal working
-      // hours, however the presence of this type of "irregular" work will make the
-      // start/end time for each subsequent period of work incorrect. The second block
-      // of data records the correct start and end time for each of the periods of
-      // irregular work. Combining these two sets of data allows us to produce the
-      // correct start and end time for each period of work, whether they have been
-      // performed inside or outside of normal working hours.
-
-      List<LocalDateTimeRange> irregularRanges = new ArrayList<>();
-      if (irregularData != null)
+      // contains working time, the second block contains additions to the normal
+      // calendar to add working time for hours working during what would normally
+      // be non-working time. These additional allow the working time in the first
+      // block to be interpreted correctly.
+      ProjectCalendar originalCalendar = workingCalendar;
+      List<LocalDateTimeRange> additionalWorkingHours = new ArrayList<>();
+      if (additionalWorkingHoursData != null)
       {
-         // The irregular data block contains a 16 byte header, followed by 8 byte
-         // records. The first two bytes of the header contain a count of the number of
-         // records. Each Record contains two 8 byte timestamps representing the start
-         // and end of a period of work carried out outside of standard working hours.
-         int irregularDataBlockCount = ByteArrayHelper.getShort(irregularData, 0);
-         int offset = 16;
-         for (int blockIndex = 0; blockIndex < irregularDataBlockCount; blockIndex++)
-         {
-            LocalDateTime start = MPPUtility.getTimestamp(irregularData, offset);
-            LocalDateTime end = MPPUtility.getTimestamp(irregularData, offset + 4);
-            irregularRanges.add(new LocalDateTimeRange(start, end));
-            offset += 8;
-         }
+         // Create a temporary calendar with exceptions used to represent the additional working hours
+         workingCalendar = TimephasedAdditionalHoursHelper.populateAdditionalWorkingHours(originalCalendar, additionalWorkingHoursData, additionalWorkingHours);
       }
 
       // The regular data block starts with a 16 byte header. The first
@@ -101,211 +86,89 @@ final class TimephasedDataFactory
       // Offset 8: double representing work per hour this period (10000ths/hour)
       // Offset 16: int representing elapsed minutes at period end (80ths/minute)
       // The first block appears to contain totals for the resource assignment, and is skipped.
-      LocalDateTime calendarPeriodStart = resourceAssignment.getStart();
+      LocalDateTime calendarPeriodStart = assignment.getStart();
+      LocalDateTime assignmentLatestDate = getAssignmentLatestDate(assignment);
 
-      double totalWorkMinutes = 0;
-      double elapsedMinutes = 0;
+      long totalWorkSeconds = 0;
+      long elapsedSeconds = 0;
 
       List<TimephasedWork> regularList = new ArrayList<>();
       int regularBlockCount = ByteArrayHelper.getShort(regularData, 0);
-      double finishTime = ByteArrayHelper.getInt(regularData, 24);
+      double totalElapsedTime = ByteArrayHelper.getInt(regularData, 24);
+      long totalElapsedTimeInSeconds = Math.round((totalElapsedTime * 60.0) / 80.0);
       int offset = 36;
 
       for (int count = 0; count < regularBlockCount; count++)
       {
-         double totalWorkMinutesAtPeriodEnd = (long) MPPUtility.getDouble(regularData, offset);
-         double elapsedMinutesAtPeriodEnd = ByteArrayHelper.getInt(regularData, offset + 16);
-         if (elapsedMinutesAtPeriodEnd < 0 || elapsedMinutesAtPeriodEnd > finishTime)
+         double totalAtPeriodEnd = MPPUtility.getDouble(regularData, offset);
+         double workPerHour = MPPUtility.getDouble(regularData, offset + 8);
+         double elapsedAtPeriodEnd = ByteArrayHelper.getInt(regularData, offset + 16);
+
+         double workPerHourInMinutes = (workPerHour * 60.0) / 10000.0;
+         long totalWorkSecondsAtPeriodEnd = Math.round((totalAtPeriodEnd * 60.0) / 1000.0);
+         long elapsedSecondsAtPeriodEnd = Math.round((elapsedAtPeriodEnd * 60.0) / 80.0);
+         if (elapsedSecondsAtPeriodEnd < 0 || elapsedSecondsAtPeriodEnd > totalElapsedTimeInSeconds)
          {
-            elapsedMinutesAtPeriodEnd = 0;
-         }
-         else
-         {
-            elapsedMinutesAtPeriodEnd = elapsedMinutesAtPeriodEnd / 80.0;
+            elapsedSecondsAtPeriodEnd = 0;
          }
 
-         double totalWorkMinutesThisPeriod = (totalWorkMinutesAtPeriodEnd - totalWorkMinutes) / 1000;
-         double elapsedMinutesThisPeriod = elapsedMinutesAtPeriodEnd - elapsedMinutes;
+         long totalWorkSecondsThisPeriod = totalWorkSecondsAtPeriodEnd - totalWorkSeconds;
+         long elapsedSecondsThisPeriod = elapsedSecondsAtPeriodEnd - elapsedSeconds;
 
-         LocalDateTime calendarPeriodEnd;
-         if (count + 1 == regularBlockCount && resourceAssignment.getActualFinish() != null)
+         LocalDateTime calendarPeriodEnd = workingCalendar.getDate(calendarPeriodStart, Duration.getInstance(elapsedSecondsThisPeriod / 60.0, TimeUnit.MINUTES));
+         if (calendarPeriodEnd.isAfter(assignmentLatestDate))
          {
-            calendarPeriodEnd = resourceAssignment.getActualFinish();
-         }
-         else
-         {
-            calendarPeriodEnd = calendar.getDate(calendarPeriodStart, Duration.getInstance(elapsedMinutesThisPeriod, TimeUnit.MINUTES));
+            calendarPeriodEnd = assignmentLatestDate;
          }
 
-         double calculatedWorkPerHour = (totalWorkMinutesThisPeriod * 60.0) / elapsedMinutesThisPeriod;
+         double calculatedWorkPerHour = (totalWorkSecondsThisPeriod * 60.0) / elapsedSecondsThisPeriod;
 
          TimephasedWork item = new TimephasedWork();
          item.setStart(calendarPeriodStart);
          item.setFinish(calendarPeriodEnd);
-         item.setTotalAmount(Duration.getInstance(totalWorkMinutesThisPeriod, TimeUnit.MINUTES));
+         item.setTotalAmount(Duration.getInstance(totalWorkSecondsThisPeriod / 60.0, TimeUnit.MINUTES));
          item.setAmountPerHour(Duration.getInstance(calculatedWorkPerHour, TimeUnit.MINUTES));
          regularList.add(item);
 
-         if (!irregularRanges.isEmpty())
+         if (calendarPeriodEnd.isEqual(assignmentLatestDate))
          {
-            while (item != null && !irregularRanges.isEmpty())
-            {
-               LocalDateTimeRange nextIrregularRange = irregularRanges.get(0);
-
-               if (item.getStart().equals(nextIrregularRange.getStart()) && item.getFinish().equals(nextIrregularRange.getEnd()))
-               {
-                  irregularRanges.remove(0);
-                  item = null;
-                  continue;
-               }
-
-               if (!item.getStart().isAfter(nextIrregularRange.getStart()) && !item.getFinish().isBefore(nextIrregularRange.getEnd()))
-               {
-                  item = splitItem(calendar, regularList, irregularRanges);
-               }
-               else
-               {
-                  if (!item.getStart().isBefore(nextIrregularRange.getEnd()))
-                  {
-                     long itemDuration = item.getStart().until(item.getFinish(), ChronoUnit.MINUTES);
-                     long rangeDuration = nextIrregularRange.getStart().until(nextIrregularRange.getEnd(), ChronoUnit.MINUTES);
-                     if (itemDuration == rangeDuration)
-                     {
-                        irregularRanges.remove(0);
-                        regularList.remove(regularList.size() - 1);
-                        item.setStart(nextIrregularRange.getStart());
-                        item.setFinish(nextIrregularRange.getEnd());
-                        regularList.add(item);
-                        item = null;
-                     }
-                     else
-                     {
-                        irregularRanges.remove(0);
-                        regularList.remove(regularList.size() - 1);
-
-                        TimephasedWork startItem = new TimephasedWork();
-                        startItem.setStart(nextIrregularRange.getStart());
-                        startItem.setFinish(nextIrregularRange.getEnd());
-                        startItem.setAmountPerHour(item.getAmountPerHour());
-                        long startItemMinutes = startItem.getStart().until(startItem.getFinish(), ChronoUnit.MINUTES);
-                        double startItemWork = (startItemMinutes * startItem.getAmountPerHour().getDuration()) / 60.0;
-                        startItem.setTotalAmount(Duration.getInstance(startItemWork, TimeUnit.MINUTES));
-                        regularList.add(startItem);
-
-                        double remainingWork = item.getTotalAmount().getDuration() - startItemWork;
-                        long remainingMinutes = (long) ((remainingWork * 60.0) / item.getAmountPerHour().getDuration());
-
-                        item.setStart(startItem.getFinish());
-                        item.setFinish(startItem.getFinish().plusMinutes(remainingMinutes));
-                        item.setTotalAmount(Duration.getInstance(remainingWork, TimeUnit.MINUTES));
-                        regularList.add(item);
-                     }
-                  }
-                  else
-                  {
-                     if (nextIrregularRange.getStart().isBefore(item.getFinish()))
-                     {
-                        long minutesToAdd = (long) ((item.getTotalAmount().getDuration() * 60.0) / item.getAmountPerHour().getDuration());
-                        LocalDateTime finish = nextIrregularRange.getStart().plusMinutes(minutesToAdd);
-                        item.setStart(nextIrregularRange.getStart());
-                        item.setFinish(finish);
-                        irregularRanges.remove(0);
-                     }
-
-                     item = null;
-                  }
-               }
-            }
+            break;
          }
 
-         totalWorkMinutes = totalWorkMinutesAtPeriodEnd;
-         elapsedMinutes = elapsedMinutesAtPeriodEnd;
-         calendarPeriodStart = calendar.getNextWorkStart(regularList.get(regularList.size() - 1).getFinish());
+         totalWorkSeconds = totalWorkSecondsAtPeriodEnd;
+         elapsedSeconds = elapsedSecondsAtPeriodEnd;
+         calendarPeriodStart = workingCalendar.getNextWorkStart(calendarPeriodEnd);
+
+         // Stop reading if the timephased data runs past the end of the assignment.
+         if (calendarPeriodStart.isAfter(assignmentLatestDate))
+         {
+            break;
+         }
 
          offset += 20;
       }
 
-      if (!regularList.isEmpty() && regularList.get(regularList.size() - 1).getFinish().isAfter(resourceAssignment.getFinish()))
+      // return an empty list if we have no actual work
+      double total = regularList.stream().mapToDouble(w -> w.getTotalAmount().getDuration()).sum();
+      if (total == 0.0)
       {
-         regularList.get(regularList.size() - 1).setFinish(resourceAssignment.getFinish());
+         regularList.clear();
+         return regularList;
       }
 
+      // At this point our timephased items require the temporary calendar we have
+      // created which includes exceptional working hours to allow work in what
+      // would otherwise be non-working time. To avoid having to maintain a copy
+      // of this calendar, we'll split the data so that it works
+      // with the calendars we already have on the project. This also ensures that the code we use
+      // to segment this data will work correctly.
+      regularList = TimephasedAdditionalHoursHelper.splitItems(originalCalendar, regularList, additionalWorkingHours);
+
+      // Remove any items with show zero hours work in non-working time.
+      regularList.removeIf(w -> w.getTotalAmount().getDuration() == 0.0 && originalCalendar.getWork(w.getStart(), w.getFinish(), TimeUnit.MINUTES).getDuration() == 0.0);
+
+      // Remove any items with the same start and end dates
       return removeEmptyItems(regularList);
-   }
-
-   /**
-    * Split an existing regular item to apply an irregular item.
-    *
-    * @param calendar effective calendar
-    * @param regularList regular item list
-    * @param irregularRanges irregular range list
-    * @return last timephased item after the split
-    */
-   private TimephasedWork splitItem(ProjectCalendar calendar, List<TimephasedWork> regularList, List<LocalDateTimeRange> irregularRanges)
-   {
-      TimephasedWork item = regularList.remove(regularList.size() - 1);
-
-      double allocatedWorkInMinutes = 0;
-      LocalDateTimeRange range = irregularRanges.remove(0);
-
-      // Start Range
-      if (item.getStart().isBefore(range.getStart()))
-      {
-         LocalDateTime finish = range.getStart();
-
-         TimephasedWork startItem = new TimephasedWork();
-         startItem.setStart(item.getStart());
-         startItem.setFinish(finish);
-         startItem.setAmountPerHour(item.getAmountPerHour());
-         double workHours = calendar.getWork(startItem.getStart(), startItem.getFinish(), TimeUnit.HOURS).getDuration();
-         startItem.setTotalAmount(Duration.getInstance(workHours * item.getAmountPerHour().getDuration(), TimeUnit.MINUTES));
-         allocatedWorkInMinutes += startItem.getTotalAmount().getDuration();
-         regularList.add(startItem);
-      }
-
-      // Inserted Range
-      double unallocatedWorkInMinutes = item.getTotalAmount().getDuration() - allocatedWorkInMinutes;
-      double rangeMinutes = range.getStart().until(range.getEnd(), ChronoUnit.MINUTES);
-      double requiredMinutes = (unallocatedWorkInMinutes * 60.0) / item.getAmountPerHour().getDuration();
-      LocalDateTime finish = requiredMinutes >= rangeMinutes ? range.getEnd() : range.getStart().plusMinutes((long) requiredMinutes);
-
-      TimephasedWork insertedItem = new TimephasedWork();
-      insertedItem.setStart(range.getStart());
-      insertedItem.setFinish(finish);
-      insertedItem.setAmountPerHour(item.getAmountPerHour());
-      double insertedRangeWorkingHours = range.getStart().until(finish, ChronoUnit.HOURS); // expecting this to always be 1
-      insertedItem.setTotalAmount(Duration.getInstance(insertedRangeWorkingHours * item.getAmountPerHour().getDuration(), TimeUnit.MINUTES));
-      allocatedWorkInMinutes += insertedItem.getTotalAmount().getDuration();
-      regularList.add(insertedItem);
-
-      // If we haven't used all the time from the irregular
-      // range, add the remainder back to the irregular ranges list.
-      if (requiredMinutes < rangeMinutes)
-      {
-         irregularRanges.add(0, new LocalDateTimeRange(finish, range.getEnd()));
-      }
-
-      // End Range
-      if (item.getFinish().isAfter(finish))
-      {
-         double workMinutes = item.getTotalAmount().getDuration() - allocatedWorkInMinutes;
-         if (workMinutes != 0.0)
-         {
-            TimephasedWork endItem = new TimephasedWork();
-            endItem.setStart(finish);
-            endItem.setAmountPerHour(item.getAmountPerHour());
-            endItem.setTotalAmount(Duration.getInstance(workMinutes, TimeUnit.MINUTES));
-            Duration remainingMinutes = Duration.getInstance((workMinutes * 60.0) / item.getAmountPerHour().getDuration(), TimeUnit.MINUTES);
-            endItem.setFinish(calendar.getDate(endItem.getStart(), remainingMinutes));
-            regularList.add(endItem);
-         }
-         else
-         {
-            return null;
-         }
-      }
-
-      return regularList.get(regularList.size() - 1);
    }
 
    /**
@@ -343,14 +206,22 @@ final class TimephasedDataFactory
          // If we have a block count of zero, there is just one entry for the whole assignment.
          // We read the values for this entry from this summary block.
          // If the total work for the block is zero it's not valid so we skip it.
-         double totalWorkInMinutes = MPPUtility.getDouble(data, 16) / 1000.0;
-         if (totalWorkInMinutes != 0.0)
+         long totalWorkInSeconds = Math.round(MPPUtility.getDouble(data, 16) * 60.0 / 1000.0);
+         if (totalWorkInSeconds != 0.0)
          {
-            LocalDateTime start = timephasedComplete.isEmpty() ? assignment.getStart() : assignment.getResume();
+            // MS Project always populates Resume, even for unstarted tasks
             LocalDateTime end = assignment.getFinish();
-            Duration work = Duration.getInstance(totalWorkInMinutes, TimeUnit.MINUTES);
-            double assignmentWork = calendar.getWork(start, end, TimeUnit.MINUTES).getDuration();
-            Duration workPerHour = Duration.getInstance((totalWorkInMinutes * 60.0) / assignmentWork, TimeUnit.MINUTES);
+            LocalDateTime start = assignment.getResume();
+            if (end.isBefore(start))
+            {
+               // In some cases Resume doesn't make sense, so fall back on Start
+               start = assignment.getStart();
+            }
+
+            Duration work = Duration.getInstance(totalWorkInSeconds / 60.0, TimeUnit.MINUTES);
+            long assignmentElapsedSeconds = Math.round(calendar.getWork(start, end, TimeUnit.MINUTES).getDuration() * 60.0);
+            double calculatedWorkPerHour = (totalWorkInSeconds * 60.0) / assignmentElapsedSeconds;
+            Duration workPerHour = Duration.getInstance(calculatedWorkPerHour, TimeUnit.MINUTES);
 
             TimephasedWork item = new TimephasedWork();
             item.setStart(start);
@@ -364,9 +235,11 @@ final class TimephasedDataFactory
       {
          // We have block data, we ignore the summary block and generate an entry for each subsequent block.
          int offset = 16 + 28; // skip the summary block
-         double previousWorkMinutes = 0;
-         double previousElapsedMinutes = 0;
-         LocalDateTime start = timephasedComplete.isEmpty() ? assignment.getStart() : assignment.getResume();
+         long previousWorkSeconds = 0;
+         long previousElapsedSeconds = 0;
+
+         // MS Project always populates Resume, even for unstarted tasks
+         LocalDateTime start = assignment.getResume();
 
          for (int count = 0; count < blockCount; count++)
          {
@@ -376,16 +249,16 @@ final class TimephasedDataFactory
                break;
             }
 
-            double cumulativeWorkMinutes = MPPUtility.getDouble(data, offset) / 1000.0;
-            double workMinutesThisPeriod = cumulativeWorkMinutes - previousWorkMinutes;
-            double cumulativeElapsedMinutes = ByteArrayHelper.getInt(data, offset + 24) / 80.0;
-            double elapsedMinutesThisPeriod = cumulativeElapsedMinutes - previousElapsedMinutes;
-            Duration workPerHour = Duration.getInstance(workMinutesThisPeriod * 60.0 / elapsedMinutesThisPeriod, TimeUnit.MINUTES);
-            LocalDateTime end = calendar.getDate(start, Duration.getInstance(elapsedMinutesThisPeriod, TimeUnit.MINUTES));
-            Duration work = Duration.getInstance(workMinutesThisPeriod, TimeUnit.MINUTES);
+            long cumulativeWorkSeconds = Math.round((MPPUtility.getDouble(data, offset) * 60.0) / 1000.0);
+            long workSecondsThisPeriod = cumulativeWorkSeconds - previousWorkSeconds;
+            long cumulativeElapsedSeconds = Math.round((ByteArrayHelper.getInt(data, offset + 24) * 60.0) / 80.0);
+            long elapsedSecondsThisPeriod = cumulativeElapsedSeconds - previousElapsedSeconds;
+            Duration workPerHour = Duration.getInstance(workSecondsThisPeriod * 60.0 / elapsedSecondsThisPeriod, TimeUnit.MINUTES);
+            LocalDateTime end = calendar.getDate(start, Duration.getInstance(elapsedSecondsThisPeriod / 60.0, TimeUnit.MINUTES));
+            Duration work = Duration.getInstance(workSecondsThisPeriod / 60.0, TimeUnit.MINUTES);
 
             // Occasionally we appear to have blocks which represent zero work and zero time - we skip these
-            if (workMinutesThisPeriod >= 1 || !start.isEqual(end))
+            if (workSecondsThisPeriod >= 1 || !start.isEqual(end))
             {
                TimephasedWork item = new TimephasedWork();
                item.setStart(start);
@@ -396,8 +269,8 @@ final class TimephasedDataFactory
             }
 
             start = calendar.getNextWorkStart(end);
-            previousWorkMinutes = cumulativeWorkMinutes;
-            previousElapsedMinutes = cumulativeElapsedMinutes;
+            previousWorkSeconds = cumulativeWorkSeconds;
+            previousElapsedSeconds = cumulativeElapsedSeconds;
 
             offset += 28;
          }
@@ -553,7 +426,40 @@ final class TimephasedDataFactory
       return list;
    }
 
-   List<TimephasedWork> removeEmptyItems(List<TimephasedWork> work)
+   /**
+    * Return the latest date we'd expect to find actual work
+    * for this resource assignment. Typically, this will be the
+    * Resume date for the assignment, but in some cases this is
+    * not present so we'll fall back on the actual finish and
+    * finish dates.
+    *
+    * @param assignment target resource assignment
+    * @return latest date for actual work
+    */
+   private LocalDateTime getAssignmentLatestDate(ResourceAssignment assignment)
+   {
+      LocalDateTime result = assignment.getResume();
+      if (result != null)
+      {
+         return result;
+      }
+
+      result = assignment.getActualFinish();
+      if (result != null)
+      {
+         return result;
+      }
+
+      return assignment.getFinish();
+   }
+
+   /**
+    * Remove items whose start and finish timestamps are the same.
+    *
+    * @param work list of timephased work items
+    * @return list with empty items removed
+    */
+   private List<TimephasedWork> removeEmptyItems(List<TimephasedWork> work)
    {
       work.removeIf(w -> w.getStart().isEqual(w.getFinish()));
       return work;
