@@ -54,7 +54,7 @@ public abstract class GenericView extends AbstractMppView
 
       m_id = Integer.valueOf(ByteArrayHelper.getInt(data, 0));
       m_name = MPPUtility.removeAmpersands(MPPUtility.getUnicodeString(data, 4));
-      m_type = ViewType.getInstance(ByteArrayHelper.getShort(data, 112));
+      m_type = ViewTypeHelper.getInstance(ByteArrayHelper.getShort(data, 112));
 
       byte[] propsData = varData.getByteArray(m_id, getPropertiesID());
       if (propsData != null)
