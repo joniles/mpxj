@@ -54,6 +54,7 @@ import org.mpxj.common.DayOfWeekHelper;
 import org.mpxj.common.LocalDateTimeHelper;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.mpp.AccrueTypeHelper;
+import org.mpxj.mpp.BookingTypeHelper;
 import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
@@ -270,7 +271,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case BOOKING_TYPE:
          {
-            return BookingType.getInstance(NumberHelper.getInt((Integer) value));
+            return BookingTypeHelper.getInstance(NumberHelper.getInt((Integer) value));
          }
 
          case RATE_UNITS:

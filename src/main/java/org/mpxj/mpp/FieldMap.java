@@ -1127,7 +1127,7 @@ abstract class FieldMap
 
             case BOOKING_TYPE:
             {
-               result = BookingType.getInstance(varData.getShort(id, m_varDataKey));
+               result = BookingTypeHelper.getInstance(varData.getShort(id, m_varDataKey));
                break;
             }
 

@@ -64,6 +64,7 @@ import org.mpxj.common.NumberHelper;
 import org.mpxj.common.RateHelper;
 import org.mpxj.common.XmlHelper;
 import org.mpxj.mpp.AccrueTypeHelper;
+import org.mpxj.mpp.BookingTypeHelper;
 import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
@@ -652,7 +653,12 @@ public final class DatatypeConverter
     */
    public static final String printBookingType(BookingType value)
    {
-      return (Integer.toString(value == null ? BookingType.COMMITTED.getValue() : value.getValue()));
+      if (value == null)
+      {
+         value = BookingType.COMMITTED;
+      }
+
+      return (Integer.toString(value.ordinal()));
    }
 
    /**
@@ -663,7 +669,7 @@ public final class DatatypeConverter
     */
    public static final BookingType parseBookingType(String value)
    {
-      return (BookingType.getInstance(NumberHelper.getInt(value)));
+      return (BookingTypeHelper.getInstance(NumberHelper.getInt(value)));
    }
 
    /**
