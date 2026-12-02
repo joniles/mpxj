@@ -540,7 +540,7 @@ final class MPP8Reader implements MPPVariantReader
          task.setFinish(10, taskExtData.getTimestamp(TASK_FINISH10));
          //task.setFinishVariance(); // Calculated value
          task.setFixedCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 228)) / 100));
-         task.setFixedCostAccrual(AccrueType.getInstance(ByteArrayHelper.getShort(data, 136)));
+         task.setFixedCostAccrual(AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, 136)));
          task.setFlag(1, (flags[0] & 0x02) != 0);
          task.setFlag(2, (flags[0] & 0x04) != 0);
          task.setFlag(3, (flags[0] & 0x08) != 0);
@@ -881,7 +881,7 @@ final class MPP8Reader implements MPPVariantReader
 
          resource = m_file.addResource();
 
-         resource.setAccrueAt(AccrueType.getInstance(ByteArrayHelper.getShort(data, 20)));
+         resource.setAccrueAt(AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, 20)));
          resource.setActualCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 114)) / 100));
          resource.setActualOvertimeCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 144)) / 100));
          resource.setActualWork(MPPUtility.getDuration(((double) MPPUtility.getLong6(data, 62)) / 100, TimeUnit.HOURS));

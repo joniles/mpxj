@@ -53,6 +53,7 @@ import org.mpxj.common.BooleanHelper;
 import org.mpxj.common.DayOfWeekHelper;
 import org.mpxj.common.LocalDateTimeHelper;
 import org.mpxj.common.NumberHelper;
+import org.mpxj.mpp.AccrueTypeHelper;
 import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
@@ -234,7 +235,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case ACCRUE:
          {
-            return AccrueType.getInstance((Integer) value);
+            return AccrueTypeHelper.getInstance((Integer) value);
          }
 
          case DAY:

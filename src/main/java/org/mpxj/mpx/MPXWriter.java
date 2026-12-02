@@ -1244,7 +1244,7 @@ public final class MPXWriter extends AbstractProjectWriter
     */
    private String formatAccrueType(AccrueType type)
    {
-      return (type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.getValue() - 1]);
+      return type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.ordinal()];
    }
 
    /**

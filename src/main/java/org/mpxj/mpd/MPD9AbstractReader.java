@@ -75,6 +75,7 @@ import org.mpxj.common.NumberHelper;
 import org.mpxj.common.Pair;
 import org.mpxj.common.RateHelper;
 import org.mpxj.listener.ProjectListener;
+import org.mpxj.mpp.AccrueTypeHelper;
 import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
@@ -564,7 +565,7 @@ abstract class MPD9AbstractReader
       //properties.setEarnedValueMethod();
       properties.setCreationDate(row.getDate("PROJ_CREATION_DATE"));
       //properties.setExtendedCreationDate(row.getDate("PROJ_CREATION_DATE_EX")); // Not in MPP9 MPD?
-      properties.setDefaultFixedCostAccrual(AccrueType.getInstance(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
+      properties.setDefaultFixedCostAccrual(AccrueTypeHelper.getInstance(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
       properties.setCriticalSlackLimit(Duration.getInstance(row.getInt("PROJ_OPT_CRITICAL_SLACK_LIMIT"), TimeUnit.DAYS));
       //properties.setBaselineForEarnedValue;
       properties.setFiscalYearStartMonth(row.getInteger("PROJ_OPT_FY_START_MONTH"));
@@ -744,7 +745,7 @@ abstract class MPD9AbstractReader
       if (uniqueID != null && uniqueID.intValue() >= 0)
       {
          Resource resource = m_project.addResource();
-         resource.setAccrueAt(AccrueType.getInstance(row.getInt("RES_ACCRUE_AT")));
+         resource.setAccrueAt(AccrueTypeHelper.getInstance(row.getInt("RES_ACCRUE_AT")));
          resource.setActualCost(getDefaultOnNull(row.getCurrency("RES_ACT_COST"), NumberHelper.DOUBLE_ZERO));
          resource.setActualOvertimeCost(row.getCurrency("RES_ACT_OVT_COST"));
          resource.setActualOvertimeWork(row.getDuration("RES_ACT_OVT_WORK"));
@@ -1239,7 +1240,7 @@ abstract class MPD9AbstractReader
          //task.setFinishVariance(MPDUtility.getAdjustedDuration(m_project, row.getInt("TASK_FINISH_VAR"), durationFormat)); // Calculate for consistent results?
          //task.setFixed();
          task.setFixedCost(row.getCurrency("TASK_FIXED_COST"));
-         task.setFixedCostAccrual(AccrueType.getInstance(row.getInt("TASK_FIXED_COST_ACCRUAL")));
+         task.setFixedCostAccrual(AccrueTypeHelper.getInstance(row.getInt("TASK_FIXED_COST_ACCRUAL")));
          //task.setFlag1();
          //task.setFlag2();
          //task.setFlag3();

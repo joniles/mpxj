@@ -63,6 +63,7 @@ import org.mpxj.common.MicrosoftProjectConstants;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.common.RateHelper;
 import org.mpxj.common.XmlHelper;
+import org.mpxj.mpp.AccrueTypeHelper;
 import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
@@ -520,7 +521,11 @@ public final class DatatypeConverter
     */
    public static final String printAccrueType(AccrueType value)
    {
-      return (Integer.toString(value == null ? AccrueType.PRORATED.getValue() : value.getValue()));
+      if (value == null)
+      {
+         value = AccrueType.PRORATED;
+      }
+      return (Integer.toString(value.ordinal() + 1));
    }
 
    /**
@@ -531,7 +536,7 @@ public final class DatatypeConverter
     */
    public static final AccrueType parseAccrueType(String value)
    {
-      return (AccrueType.getInstance(NumberHelper.getInt(value)));
+      return (AccrueTypeHelper.getInstance(NumberHelper.getInt(value)));
    }
 
    /**

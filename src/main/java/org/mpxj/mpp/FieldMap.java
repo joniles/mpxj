@@ -880,7 +880,7 @@ abstract class FieldMap
 
                   case ACCRUE:
                   {
-                     result = AccrueType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -1096,7 +1096,7 @@ abstract class FieldMap
 
             case ACCRUE:
             {
-               result = AccrueType.getInstance(varData.getShort(id, m_varDataKey));
+               result = AccrueTypeHelper.getInstance(varData.getShort(id, m_varDataKey));
                break;
             }
 
