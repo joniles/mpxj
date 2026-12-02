@@ -93,6 +93,7 @@ like to be featured in this list.
 * ScheduleLens [schedulelens.com](https://schedulelens.com/)
 * SharedPlan [www.sharedplan.com](http://www.sharedplan.com)
 * Siemens COMOS [www.siemens.com/global/en/products/automation/industry-software/plant-engineering-software-comos.html](https://www.siemens.com/global/en/products/automation/industry-software/plant-engineering-software-comos.html)
+* SiteSpan [polymita.dev/sitespan](https://polymita.dev/sitespan/)
 * SmartWorks [www.smartworks.us/](http://www.smartworks.us)
 * SoyaTools MPP Viewer [soyatools.com/mpp-viewer](https://soyatools.com/mpp-viewer/)
 * StaffPM [code.google.com/p/mhe3-staffpm](http://code.google.com/p/mhe3-staffpm/)
