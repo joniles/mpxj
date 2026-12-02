@@ -260,7 +260,7 @@ public final class GanttChartView14 extends GanttChartView
       else
       {
          backgroundColor = MPPUtility.getColor(data, offset + 16);
-         backgroundPattern = BackgroundPattern.getInstance(ByteArrayHelper.getShort(data, offset + 28));
+         backgroundPattern = BackgroundPatternHelper.getInstance(ByteArrayHelper.getShort(data, offset + 28));
       }
 
       boolean bold = ((style & 0x01) != 0);
@@ -294,7 +294,7 @@ public final class GanttChartView14 extends GanttChartView
       Color color = MPPUtility.getColor(data, offset + 12);
       int change = ByteArrayHelper.getShort(data, offset + 40);
       Color backgroundColor = MPPUtility.getColor(data, offset + 24);
-      BackgroundPattern backgroundPattern = BackgroundPattern.getInstance(ByteArrayHelper.getShort(data, offset + 36));
+      BackgroundPattern backgroundPattern = BackgroundPatternHelper.getInstance(ByteArrayHelper.getShort(data, offset + 36));
 
       FontBase fontBase = fontBases.get(index);
 

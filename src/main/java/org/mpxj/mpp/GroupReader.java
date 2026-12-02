@@ -129,7 +129,7 @@ abstract class GroupReader
             int colorIndex = MPPUtility.getByte(groupVarData, offset + 12);
             ColorType color = ColorTypeHelper.getInstance(colorIndex);
             clause.setCellBackgroundColor(color.getColor());
-            clause.setPattern(BackgroundPattern.getInstance(MPPUtility.getByte(groupVarData, offset + 13) & 0x0F));
+            clause.setPattern(BackgroundPatternHelper.getInstance(MPPUtility.getByte(groupVarData, offset + 13) & 0x0F));
 
             // offset+14=group on
             int groupOn = ByteArrayHelper.getShort(groupVarData, offset + 14);

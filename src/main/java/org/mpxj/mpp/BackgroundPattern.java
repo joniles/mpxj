@@ -1,8 +1,7 @@
 /*
  * file:       BackgroundPattern.java
  * author:     Jon Iles
- * copyright:  (c) Packwood Software 2010
- * date:       31/03/2010
+ * date:       2010-03-31
  */
 
 /*
@@ -23,94 +22,23 @@
 
 package org.mpxj.mpp;
 
-import org.mpxj.MpxjEnum;
-import org.mpxj.common.EnumHelper;
-
 /**
  * Represents the pattern used to fill a group.
  */
-public enum BackgroundPattern implements MpxjEnum
+public enum BackgroundPattern
 {
-   TRANSPARENT(0, "Transparent"),
-   SOLID(1, "Solid"),
-   LIGHTDOTTED(2, "Light Dotted"),
-   DOTTED(3, "Dotted"),
-   HEAVYDOTTED(4, "Heavy Dotted"),
-   BACKSLASH(5, "Back Slash"),
-   FORWARDSLASH(6, "Forward Slash"),
-   INVERSEBACKSLASH(7, "Inverse Back Slash"),
-   INVERSEFORWARDSLASH(8, "Inverse Forward Slash"),
-   LIGHTVERTICALSTRIPE(9, "Light Vertical Stripe"),
-   HEAVYVERTICALSTRIPE(10, "Heavy Vertical Stripe"),
-   CHECKERED(11, "Checkered"),
-   DENSEFORWARDSLASH(12, "Dense Forward Slash"),
-   INVERSECHECKERED(13, "Inverse Checkered");
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    * @param name name of the enum
-    */
-   BackgroundPattern(int type, String name)
-   {
-      m_value = type;
-      m_name = name;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static BackgroundPattern getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = TRANSPARENT.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Retrieve the line style name. Currently this is not localised.
-    *
-    * @return style name
-    */
-   public String getName()
-   {
-      return (m_name);
-   }
-
-   /**
-    * Retrieve the String representation of this line style.
-    *
-    * @return String representation of this line style
-    */
-   @Override public String toString()
-   {
-      return (getName());
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final BackgroundPattern[] TYPE_VALUES = EnumHelper.createTypeArray(BackgroundPattern.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
-   private final String m_name;
+   TRANSPARENT,
+   SOLID,
+   LIGHT_DOTTED,
+   DOTTED,
+   HEAVY_DOTTED,
+   BACK_SLASH,
+   FORWARD_SLASH,
+   INVERSE_BACK_SLASH,
+   INVERSE_FORWARD_SLASH,
+   LIGHT_VERTICAL_STRIPE,
+   HEAVY_VERTICAL_STRIPE,
+   CHECKERED,
+   DENSE_FORWARD_SLASH,
+   INVERSE_CHECKERED;
 }
