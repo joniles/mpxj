@@ -50,6 +50,7 @@ import org.mpxj.DayType;
 import org.mpxj.Duration;
 import org.mpxj.EventManager;
 import org.mpxj.FieldType;
+import org.mpxj.FileVersion;
 import org.mpxj.LocalTimeRange;
 import org.mpxj.Priority;
 import org.mpxj.ProjectCalendar;
@@ -177,7 +178,7 @@ public final class MPXWriter extends AbstractProjectWriter
       m_buffer.append(m_delimiter);
       m_buffer.append(properties.getMpxProgramName());
       m_buffer.append(m_delimiter);
-      m_buffer.append(properties.getMpxFileVersion());
+      m_buffer.append(getFileVersion(properties.getMpxFileVersion()));
       m_buffer.append(m_delimiter);
       m_buffer.append(properties.getMpxCodePage());
       m_buffer.append(MPXConstants.EOL);
@@ -1550,6 +1551,41 @@ public final class MPXWriter extends AbstractProjectWriter
       }
 
       return (value);
+   }
+
+   /**
+    * Return a string representation of a FileVersion instance.
+    *
+    * @param value string representation
+    * @return FileVersion instance
+    */
+   private String getFileVersion(FileVersion value)
+   {
+      String result;
+
+      switch (value)
+      {
+         case VERSION_1_0:
+         {
+            result = "1.0";
+            break;
+         }
+
+         case VERSION_3_0:
+         {
+            result = "3.0";
+            break;
+         }
+
+         case VERSION_4_0:
+         default:
+         {
+            result = "4.0";
+            break;
+         }
+      }
+
+      return result;
    }
 
    /**
