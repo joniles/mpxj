@@ -385,13 +385,8 @@ public final class MPXWriter extends AbstractProjectWriter
 
       for (DayOfWeek day : DayOfWeekHelper.ORDERED_DAYS)
       {
-         DayType type = record.getCalendarDayType(day);
-         if (type == null)
-         {
-            type = DayType.DEFAULT;
-         }
          m_buffer.append(m_delimiter);
-         m_buffer.append(type.getValue());
+         m_buffer.append(DatatypeConverter.writeDayType(record.getCalendarDayType(day)));
       }
 
       m_buffer.append(MPXConstants.EOL);

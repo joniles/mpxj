@@ -6,6 +6,7 @@ import java.util.Map;
 import org.mpxj.AccrueType;
 import org.mpxj.BookingType;
 import org.mpxj.ConstraintType;
+import org.mpxj.DayType;
 import org.mpxj.ScheduleFrom;
 import org.mpxj.TaskType;
 import org.mpxj.TimescaleUnits;
@@ -303,6 +304,32 @@ public final class DatatypeConverter
          return ConstraintType.AS_SOON_AS_POSSIBLE;
       }
       return ConstraintType.values()[type];
+   }
+
+   /**
+    * Retrieve an instance of the enum based on its int value.
+    *
+    * @param type int type
+    * @return enum instance
+    */
+   public static DayType readDayType(int type)
+   {
+      if (type < 0 || type >= DayType.values().length)
+      {
+         return DayType.NON_WORKING;
+      }
+
+      return DayType.values()[type];
+   }
+
+   public static int writeDayType(DayType type)
+   {
+      if (type == null)
+      {
+         return DayType.DEFAULT.ordinal();
+      }
+
+      return type.ordinal();
    }
 
    private static final GanttBarMiddleShape[] GANTT_BAR_MIDDLE_SHAPES = new GanttBarMiddleShape[]
