@@ -92,7 +92,7 @@ final class ProjectPropertiesReader
          ph.setCurrencySymbol(props.getUnicodeString(PropsKey.CURRENCY_SYMBOL));
          ph.setCurrencyCode(props.getUnicodeString(PropsKey.CURRENCY_CODE));
          //ph.setDecimalSeparator();
-         ph.setDefaultTaskType(TaskTypeHelper.getInstance(props.getShort(PropsKey.DEFAULT_TASK_TYPE)));
+         ph.setDefaultTaskType(DatatypeConverter.readTaskType(props.getShort(PropsKey.DEFAULT_TASK_TYPE)));
          ph.setSymbolPosition(MPPUtility.getSymbolPosition(props.getShort(PropsKey.CURRENCY_PLACEMENT)));
          //ph.setThousandsSeparator();
          ph.setWeekStartDay(DayOfWeekHelper.getInstance(props.getShort(PropsKey.WEEK_START_DAY) + 1));

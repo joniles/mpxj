@@ -121,15 +121,15 @@ abstract class GroupReader
             boolean underline = ((style & 0x04) != 0);
 
             int fontColorIndex = MPPUtility.getByte(groupVarData, offset + 10);
-            ColorType fontColor = ColorTypeHelper.getInstance(fontColorIndex);
+            ColorType fontColor = DatatypeConverter.readColorType(fontColorIndex);
 
             FontStyle fontStyle = new FontStyle(fontBase, italic, bold, underline, false, fontColor.getColor(), null, BackgroundPattern.SOLID);
             clause.setFont(fontStyle);
 
             int colorIndex = MPPUtility.getByte(groupVarData, offset + 12);
-            ColorType color = ColorTypeHelper.getInstance(colorIndex);
+            ColorType color = DatatypeConverter.readColorType(colorIndex);
             clause.setCellBackgroundColor(color.getColor());
-            clause.setPattern(BackgroundPatternHelper.getInstance(MPPUtility.getByte(groupVarData, offset + 13) & 0x0F));
+            clause.setPattern(DatatypeConverter.readBackgroundPattern(MPPUtility.getByte(groupVarData, offset + 13) & 0x0F));
 
             // offset+14=group on
             int groupOn = ByteArrayHelper.getShort(groupVarData, offset + 14);

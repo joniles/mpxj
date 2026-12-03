@@ -833,7 +833,7 @@ no longer distributed. Please use the `MPXJ.Net` package instead.
 
 ## 11.2.0 (2023-03-13)
 * The project property Critical Slack Limit is now represented as a `Duration` rather than as an `Integer`. (Potentially breaking change if you were using this property directly).
-* `TaskType` is now a simple enum with all Microsoft Project specific functionality moved into `TaskTypeHelper`. (Potentially breaking change if you were using the `TaskType` methods `getInstance` or `getValue` in your code)
+* `TaskType` is now a simple enum with all Microsoft Project specific functionality moved into `TaskTypeHelper`. (Potentially breaking change if you were using the `TaskType` methods `readGanttBarMiddleShape` or `getValue` in your code)
 * When reading the task type from P6 schedule the mapping to the MPXJ `TaskType` enum has been updated to more closely match P6. The main changes are that the P6 type "Fixed Units" now maps to `TaskType.FIXED_WORK` and the "Fixed Duration & Units" type now maps to a new enumeration value `TaskType.FIXED_DURATION_AND_UNITS`.
 * Added support for reading project calendar exceptions from Phoenix schedules (based on a contribution by Rohit Sinha).
 * The Resource attribute Active now defaults to true if the schedule being read doesn't support or contain a value for this attribute.

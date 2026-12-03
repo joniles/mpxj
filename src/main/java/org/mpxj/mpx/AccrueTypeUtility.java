@@ -26,7 +26,7 @@ package org.mpxj.mpx;
 import java.util.Locale;
 
 import org.mpxj.AccrueType;
-import org.mpxj.mpp.AccrueTypeHelper;
+import org.mpxj.mpp.DatatypeConverter;
 
 /**
  * This class contains method relating to managing AccrueType instances
@@ -61,7 +61,7 @@ final class AccrueTypeUtility
       {
          if (typeNames[loop].equalsIgnoreCase(type))
          {
-            result = AccrueTypeHelper.getInstance(loop + 1);
+            result = DatatypeConverter.readAccrueType(loop + 1);
             break;
          }
       }

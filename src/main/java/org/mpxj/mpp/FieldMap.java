@@ -33,8 +33,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
-import org.mpxj.AccrueType;
-import org.mpxj.BookingType;
 import org.mpxj.ConstraintType;
 import org.mpxj.CustomFieldContainer;
 import org.mpxj.DataType;
@@ -874,13 +872,13 @@ abstract class FieldMap
 
                   case TASK_TYPE:
                   {
-                     result = TaskTypeHelper.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readTaskType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
                   case ACCRUE:
                   {
-                     result = AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readAccrueType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -1096,7 +1094,7 @@ abstract class FieldMap
 
             case ACCRUE:
             {
-               result = AccrueTypeHelper.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readAccrueType(varData.getShort(id, m_varDataKey));
                break;
             }
 
@@ -1127,7 +1125,7 @@ abstract class FieldMap
 
             case BOOKING_TYPE:
             {
-               result = BookingTypeHelper.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readBookingType(varData.getShort(id, m_varDataKey));
                break;
             }
 

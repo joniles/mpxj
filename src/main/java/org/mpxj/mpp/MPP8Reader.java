@@ -37,7 +37,6 @@ import java.util.List;
 import org.apache.poi.poifs.filesystem.DirectoryEntry;
 import org.apache.poi.poifs.filesystem.DocumentEntry;
 import org.apache.poi.poifs.filesystem.DocumentInputStream;
-import org.mpxj.AccrueType;
 import org.mpxj.Availability;
 import org.mpxj.Column;
 import org.mpxj.ConstraintType;
@@ -540,7 +539,7 @@ final class MPP8Reader implements MPPVariantReader
          task.setFinish(10, taskExtData.getTimestamp(TASK_FINISH10));
          //task.setFinishVariance(); // Calculated value
          task.setFixedCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 228)) / 100));
-         task.setFixedCostAccrual(AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, 136)));
+         task.setFixedCostAccrual(DatatypeConverter.readAccrueType(ByteArrayHelper.getShort(data, 136)));
          task.setFlag(1, (flags[0] & 0x02) != 0);
          task.setFlag(2, (flags[0] & 0x04) != 0);
          task.setFlag(3, (flags[0] & 0x08) != 0);
@@ -673,7 +672,7 @@ final class MPP8Reader implements MPPVariantReader
          task.setText(29, taskExtData.getUnicodeString(TASK_TEXT29));
          task.setText(30, taskExtData.getUnicodeString(TASK_TEXT30));
          //task.setTotalSlack(); // Calculated value
-         task.setType(TaskTypeHelper.getInstance(ByteArrayHelper.getShort(data, 134)));
+         task.setType(DatatypeConverter.readTaskType(ByteArrayHelper.getShort(data, 134)));
          task.setUniqueID(Integer.valueOf(uniqueID));
          //task.setUniqueIDPredecessors(); // Calculated value
          //task.setUniqueIDSuccessors(); // Calculated value
@@ -881,7 +880,7 @@ final class MPP8Reader implements MPPVariantReader
 
          resource = m_file.addResource();
 
-         resource.setAccrueAt(AccrueTypeHelper.getInstance(ByteArrayHelper.getShort(data, 20)));
+         resource.setAccrueAt(DatatypeConverter.readAccrueType(ByteArrayHelper.getShort(data, 20)));
          resource.setActualCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 114)) / 100));
          resource.setActualOvertimeCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 144)) / 100));
          resource.setActualWork(MPPUtility.getDuration(((double) MPPUtility.getLong6(data, 62)) / 100, TimeUnit.HOURS));

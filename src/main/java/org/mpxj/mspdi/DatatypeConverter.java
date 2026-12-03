@@ -63,9 +63,6 @@ import org.mpxj.common.MicrosoftProjectConstants;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.common.RateHelper;
 import org.mpxj.common.XmlHelper;
-import org.mpxj.mpp.AccrueTypeHelper;
-import org.mpxj.mpp.BookingTypeHelper;
-import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
 /**
@@ -537,7 +534,7 @@ public final class DatatypeConverter
     */
    public static final AccrueType parseAccrueType(String value)
    {
-      return (AccrueTypeHelper.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readAccrueType(NumberHelper.getInt(value)));
    }
 
    /**
@@ -669,7 +666,7 @@ public final class DatatypeConverter
     */
    public static final BookingType parseBookingType(String value)
    {
-      return (BookingTypeHelper.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readBookingType(NumberHelper.getInt(value)));
    }
 
    /**
@@ -680,7 +677,7 @@ public final class DatatypeConverter
     */
    public static final String printTaskType(TaskType value)
    {
-      return Integer.toString(TaskTypeHelper.getValue(value));
+      return Integer.toString(org.mpxj.mpp.DatatypeConverter.writeTaskType(value));
    }
 
    /**
@@ -691,7 +688,7 @@ public final class DatatypeConverter
     */
    public static final TaskType parseTaskType(String value)
    {
-      return TaskTypeHelper.getInstance(NumberHelper.getInt(value));
+      return org.mpxj.mpp.DatatypeConverter.readTaskType(NumberHelper.getInt(value));
    }
 
    /**

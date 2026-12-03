@@ -32,7 +32,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.mpxj.AccrueType;
 import org.mpxj.AssignmentField;
 import org.mpxj.Availability;
 import org.mpxj.ConstraintType;
@@ -75,8 +74,7 @@ import org.mpxj.common.NumberHelper;
 import org.mpxj.common.Pair;
 import org.mpxj.common.RateHelper;
 import org.mpxj.listener.ProjectListener;
-import org.mpxj.mpp.AccrueTypeHelper;
-import org.mpxj.mpp.TaskTypeHelper;
+import org.mpxj.mpp.DatatypeConverter;
 import org.mpxj.mpp.WorkContourHelper;
 
 /**
@@ -561,11 +559,11 @@ abstract class MPD9AbstractReader
       properties.setNewTasksEffortDriven(row.getBoolean("PROJ_OPT_NEW_ARE_EFFORT_DRIVEN"));
       //properties.setMoveRemainingStartsForward();
       //properties.setActualsInSync(row.getInt("PROJ_ACTUALS_SYNCH") != 0); // Not in MPP9 MPD?
-      properties.setDefaultTaskType(TaskTypeHelper.getInstance(row.getInt("PROJ_OPT_DEF_TASK_TYPE")));
+      properties.setDefaultTaskType(DatatypeConverter.readTaskType(row.getInt("PROJ_OPT_DEF_TASK_TYPE")));
       //properties.setEarnedValueMethod();
       properties.setCreationDate(row.getDate("PROJ_CREATION_DATE"));
       //properties.setExtendedCreationDate(row.getDate("PROJ_CREATION_DATE_EX")); // Not in MPP9 MPD?
-      properties.setDefaultFixedCostAccrual(AccrueTypeHelper.getInstance(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
+      properties.setDefaultFixedCostAccrual(DatatypeConverter.readAccrueType(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
       properties.setCriticalSlackLimit(Duration.getInstance(row.getInt("PROJ_OPT_CRITICAL_SLACK_LIMIT"), TimeUnit.DAYS));
       //properties.setBaselineForEarnedValue;
       properties.setFiscalYearStartMonth(row.getInteger("PROJ_OPT_FY_START_MONTH"));
@@ -745,7 +743,7 @@ abstract class MPD9AbstractReader
       if (uniqueID != null && uniqueID.intValue() >= 0)
       {
          Resource resource = m_project.addResource();
-         resource.setAccrueAt(AccrueTypeHelper.getInstance(row.getInt("RES_ACCRUE_AT")));
+         resource.setAccrueAt(DatatypeConverter.readAccrueType(row.getInt("RES_ACCRUE_AT")));
          resource.setActualCost(getDefaultOnNull(row.getCurrency("RES_ACT_COST"), NumberHelper.DOUBLE_ZERO));
          resource.setActualOvertimeCost(row.getCurrency("RES_ACT_OVT_COST"));
          resource.setActualOvertimeWork(row.getDuration("RES_ACT_OVT_WORK"));
@@ -1240,7 +1238,7 @@ abstract class MPD9AbstractReader
          //task.setFinishVariance(MPDUtility.getAdjustedDuration(m_project, row.getInt("TASK_FINISH_VAR"), durationFormat)); // Calculate for consistent results?
          //task.setFixed();
          task.setFixedCost(row.getCurrency("TASK_FIXED_COST"));
-         task.setFixedCostAccrual(AccrueTypeHelper.getInstance(row.getInt("TASK_FIXED_COST_ACCRUAL")));
+         task.setFixedCostAccrual(DatatypeConverter.readAccrueType(row.getInt("TASK_FIXED_COST_ACCRUAL")));
          //task.setFlag1();
          //task.setFlag2();
          //task.setFlag3();
@@ -1380,7 +1378,7 @@ abstract class MPD9AbstractReader
          //task.setText29();
          //task.setText30();
          //task.setTotalSlack(row.getDuration("TASK_TOTAL_SLACK")); //@todo FIX ME
-         task.setType(TaskTypeHelper.getInstance(row.getInt("TASK_TYPE")));
+         task.setType(DatatypeConverter.readTaskType(row.getInt("TASK_TYPE")));
          task.setUniqueID(uniqueID);
          //task.setUpdateNeeded();
          task.setWBS(row.getString("TASK_WBS"));
