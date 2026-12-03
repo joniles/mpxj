@@ -39,7 +39,6 @@ import org.apache.poi.poifs.filesystem.DocumentEntry;
 import org.apache.poi.poifs.filesystem.DocumentInputStream;
 import org.mpxj.Availability;
 import org.mpxj.Column;
-import org.mpxj.ConstraintType;
 import org.mpxj.CostRateTable;
 import org.mpxj.CostRateTableEntry;
 import org.mpxj.EventManager;
@@ -481,7 +480,7 @@ final class MPP8Reader implements MPPVariantReader
          //task.setBCWS(); // Calculated value
          //task.setConfirmed(); // Calculated value
          task.setConstraintDate(MPPUtility.getTimestamp(data, 120));
-         task.setConstraintType(ConstraintType.getInstance(ByteArrayHelper.getShort(data, 88)));
+         task.setConstraintType(DatatypeConverter.readConstraintType(ByteArrayHelper.getShort(data, 88)));
          task.setContact(taskExtData.getUnicodeString(TASK_CONTACT));
          task.setCost(NumberHelper.getDouble(((double) MPPUtility.getLong6(data, 222)) / 100));
          task.setCost(1, NumberHelper.getDouble(((double) taskExtData.getLong(TASK_COST1)) / 100));

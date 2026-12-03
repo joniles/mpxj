@@ -1807,7 +1807,7 @@ public final class DatatypeConverter
     */
    public static final ConstraintType parseConstraintType(Number value)
    {
-      return (ConstraintType.getInstance(value));
+      return value == null ? ConstraintType.AS_SOON_AS_POSSIBLE : org.mpxj.mpp.DatatypeConverter.readConstraintType(value.intValue());
    }
 
    /**
@@ -1843,7 +1843,7 @@ public final class DatatypeConverter
          }
       }
 
-      return BigInteger.valueOf(value.getValue());
+      return BigInteger.valueOf(value.ordinal());
    }
 
    /**

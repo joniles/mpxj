@@ -36,7 +36,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import org.mpxj.ConstraintType;
 import org.mpxj.CurrencySymbolPosition;
 import org.mpxj.DataType;
 import org.mpxj.Duration;
@@ -287,7 +286,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case CONSTRAINT:
          {
-            return ConstraintType.getInstance(NumberHelper.getInt((Integer) value) - 1);
+            return DatatypeConverter.readConstraintType(NumberHelper.getInt((Integer) value) - 1);
          }
 
          case NUMERIC:

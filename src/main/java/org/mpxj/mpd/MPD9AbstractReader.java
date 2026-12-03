@@ -34,7 +34,6 @@ import java.util.Map;
 
 import org.mpxj.AssignmentField;
 import org.mpxj.Availability;
-import org.mpxj.ConstraintType;
 import org.mpxj.CostRateTable;
 import org.mpxj.CostRateTableEntry;
 import org.mpxj.DataType;
@@ -1172,7 +1171,7 @@ abstract class MPD9AbstractReader
          task.setCalendar(m_project.getCalendarByUniqueID(row.getInteger("TASK_CAL_UID")));
          //task.setConfirmed();
          task.setConstraintDate(row.getDate("TASK_CONSTRAINT_DATE"));
-         task.setConstraintType(ConstraintType.getInstance(row.getInt("TASK_CONSTRAINT_TYPE")));
+         task.setConstraintType(DatatypeConverter.readConstraintType(row.getInt("TASK_CONSTRAINT_TYPE")));
          //task.setContact();
          task.setCost(row.getCurrency("TASK_COST"));
          //task.setCost1();

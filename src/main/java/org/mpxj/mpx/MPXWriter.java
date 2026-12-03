@@ -1287,7 +1287,7 @@ public final class MPXWriter extends AbstractProjectWriter
          }
       }
 
-      return LocaleData.getStringArray(m_locale, LocaleData.CONSTRAINT_TYPES)[type.getValue()];
+      return LocaleData.getStringArray(m_locale, LocaleData.CONSTRAINT_TYPES)[type.ordinal()];
    }
 
    /**

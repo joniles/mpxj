@@ -33,7 +33,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
-import org.mpxj.ConstraintType;
 import org.mpxj.CustomFieldContainer;
 import org.mpxj.DataType;
 import org.mpxj.Duration;
@@ -854,7 +853,7 @@ abstract class FieldMap
 
                   case CONSTRAINT:
                   {
-                     result = ConstraintType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readConstraintType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
