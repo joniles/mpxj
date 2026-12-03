@@ -67,6 +67,7 @@ import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceAssignmentWorkgroupFields;
 import org.mpxj.ResourceField;
+import org.mpxj.ScheduleFrom;
 import org.mpxj.Task;
 import org.mpxj.TaskField;
 import org.mpxj.TaskType;
@@ -77,6 +78,7 @@ import org.mpxj.common.MicrosoftProjectUniqueIDMapper;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.common.ProjectCalendarHelper;
 import org.mpxj.common.ProjectPropertiesHelper;
+import org.mpxj.mpp.DatatypeConverter;
 import org.mpxj.mpp.UserDefinedFieldMap;
 import org.mpxj.writer.AbstractProjectWriter;
 
@@ -295,7 +297,7 @@ public final class MPXWriter extends AbstractProjectWriter
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getFinishDate())));
       m_buffer.append(m_delimiter);
-      m_buffer.append(format(properties.getScheduleFrom()));
+      m_buffer.append(formatScheduleFrom(properties.getScheduleFrom()));
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getCurrentDate())));
       m_buffer.append(m_delimiter);
@@ -1245,6 +1247,11 @@ public final class MPXWriter extends AbstractProjectWriter
    private String formatAccrueType(AccrueType type)
    {
       return type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.ordinal()];
+   }
+
+   private String formatScheduleFrom(ScheduleFrom value)
+   {
+      return value == null ? null : String.valueOf(DatatypeConverter.writeScheduleFrom(value));
    }
 
    /**

@@ -46,6 +46,7 @@ import org.mpxj.Rate;
 import org.mpxj.ScheduleFrom;
 import org.mpxj.TimeUnit;
 import org.mpxj.common.Tokenizer;
+import org.mpxj.mpp.DatatypeConverter;
 
 /**
  * This class is used to represent a record in an MPX file.
@@ -562,7 +563,7 @@ final class Record
 
       if ((field < m_fields.length) && (!m_fields[field].isEmpty()))
       {
-         result = ScheduleFrom.getInstance(Integer.parseInt(m_fields[field]));
+         result = DatatypeConverter.readScheduleFrom(Integer.parseInt(m_fields[field]));
       }
       else
       {

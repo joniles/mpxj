@@ -44,7 +44,6 @@ import org.mpxj.MPXJException;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
-import org.mpxj.ScheduleFrom;
 import org.mpxj.TimeUnit;
 import org.mpxj.common.ByteArrayHelper;
 import org.mpxj.common.DayOfWeekHelper;
@@ -71,7 +70,7 @@ final class ProjectPropertiesReader
          ph.setGUID(props.getUUID(PropsKey.GUID));
          ph.setStartDate(props.getTimestamp(PropsKey.PROJECT_START_DATE));
          ph.setFinishDate(props.getTimestamp(PropsKey.PROJECT_FINISH_DATE));
-         ph.setScheduleFrom(ScheduleFrom.getInstance(1 - props.getShort(PropsKey.SCHEDULE_FROM)));
+         ph.setScheduleFrom(DatatypeConverter.readScheduleFrom(1 - props.getShort(PropsKey.SCHEDULE_FROM)));
          ph.setDefaultStartTime(props.getTime(PropsKey.START_TIME));
          ph.setDefaultEndTime(props.getTime(PropsKey.END_TIME));
          ph.setStatusDate(props.getTimestamp(PropsKey.STATUS_DATE));

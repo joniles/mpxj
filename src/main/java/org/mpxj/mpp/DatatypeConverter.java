@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.mpxj.AccrueType;
 import org.mpxj.BookingType;
+import org.mpxj.ScheduleFrom;
 import org.mpxj.TaskType;
 import org.mpxj.TimescaleUnits;
 import org.mpxj.ViewType;
@@ -266,6 +267,26 @@ public final class DatatypeConverter
       }
 
       return VIEW_TYPES[value];
+   }
+
+   /**
+    * Retrieve an instance of the enum based on its int value.
+    *
+    * @param type int type
+    * @return enum instance
+    */
+   public static ScheduleFrom readScheduleFrom(int type)
+   {
+      if (type < 0 || type >= ScheduleFrom.values().length)
+      {
+         return ScheduleFrom.START;
+      }
+      return ScheduleFrom.values()[type];
+   }
+
+   public static int writeScheduleFrom(ScheduleFrom value)
+   {
+      return value.ordinal();
    }
 
    private static final GanttBarMiddleShape[] GANTT_BAR_MIDDLE_SHAPES = new GanttBarMiddleShape[]

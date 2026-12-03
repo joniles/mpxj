@@ -59,7 +59,6 @@ import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceField;
 import org.mpxj.ResourceType;
 import org.mpxj.RtfNotes;
-import org.mpxj.ScheduleFrom;
 import org.mpxj.Task;
 import org.mpxj.TaskField;
 import org.mpxj.TimeUnit;
@@ -507,7 +506,7 @@ abstract class MPD9AbstractReader
       properties.setManager(row.getString("PROJ_PROP_MANAGER"));
       properties.setStartDate(row.getDate("PROJ_INFO_START_DATE"));
       properties.setFinishDate(row.getDate("PROJ_INFO_FINISH_DATE"));
-      properties.setScheduleFrom(ScheduleFrom.getInstance(1 - row.getInt("PROJ_INFO_SCHED_FROM")));
+      properties.setScheduleFrom(DatatypeConverter.readScheduleFrom(1 - row.getInt("PROJ_INFO_SCHED_FROM")));
       properties.setCurrentDate(row.getDate("PROJ_INFO_CURRENT_DATE"));
       //properties.setComments();
       //properties.setCost();
