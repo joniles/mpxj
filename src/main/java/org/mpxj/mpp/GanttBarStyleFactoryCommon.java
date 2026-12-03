@@ -61,7 +61,7 @@ final class GanttBarStyleFactoryCommon implements GanttBarStyleFactory
          style.setID(Integer.valueOf(ByteArrayHelper.getShort(barStyleData, styleOffset + 56)));
          style.setName(styleName);
 
-         style.setMiddleShape(GanttBarMiddleShape.getInstance(barStyleData[styleOffset]));
+         style.setMiddleShape(GanttBarMiddleShapeHelper.getInstance(barStyleData[styleOffset]));
          style.setMiddlePattern(ChartPattern.getInstance(barStyleData[styleOffset + 1]));
          style.setMiddleColor(ColorTypeHelper.getInstance(barStyleData[styleOffset + 2]).getColor());
 
@@ -119,7 +119,7 @@ final class GanttBarStyleFactoryCommon implements GanttBarStyleFactory
          style.setStartType(GanttBarStartEndTypeHelper.getInstance(barData[offset + 9] / 21));
          style.setStartColor(ColorTypeHelper.getInstance(barData[offset + 10]).getColor());
 
-         style.setMiddleShape(GanttBarMiddleShape.getInstance(barData[offset + 6]));
+         style.setMiddleShape(GanttBarMiddleShapeHelper.getInstance(barData[offset + 6]));
          style.setMiddlePattern(ChartPattern.getInstance(barData[offset + 7]));
 
          style.setMiddleColor(ColorTypeHelper.getInstance(barData[offset + 8]).getColor());
