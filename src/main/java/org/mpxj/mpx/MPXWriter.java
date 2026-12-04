@@ -46,7 +46,6 @@ import java.util.stream.Collectors;
 import org.mpxj.AccrueType;
 import org.mpxj.ConstraintType;
 import org.mpxj.DataType;
-import org.mpxj.DayType;
 import org.mpxj.Duration;
 import org.mpxj.EventManager;
 import org.mpxj.FieldType;
@@ -78,7 +77,6 @@ import org.mpxj.common.MicrosoftProjectUniqueIDMapper;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.common.ProjectCalendarHelper;
 import org.mpxj.common.ProjectPropertiesHelper;
-import org.mpxj.mpp.DatatypeConverter;
 import org.mpxj.mpp.UserDefinedFieldMap;
 import org.mpxj.writer.AbstractProjectWriter;
 
@@ -243,7 +241,7 @@ public final class MPXWriter extends AbstractProjectWriter
       //
       m_buffer.append(MPXConstants.DATE_TIME_SETTINGS_RECORD_NUMBER);
       m_buffer.append(m_delimiter);
-      m_buffer.append(format(properties.getDateOrder()));
+      m_buffer.append(DatatypeConverter.printDateOrder(properties.getDateOrder()));
       m_buffer.append(m_delimiter);
       m_buffer.append(format(properties.getTimeFormat()));
       m_buffer.append(m_delimiter);
@@ -297,7 +295,7 @@ public final class MPXWriter extends AbstractProjectWriter
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getFinishDate())));
       m_buffer.append(m_delimiter);
-      m_buffer.append(formatScheduleFrom(properties.getScheduleFrom()));
+      m_buffer.append(DatatypeConverter.printScheduleFrom(properties.getScheduleFrom()));
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getCurrentDate())));
       m_buffer.append(m_delimiter);
@@ -386,7 +384,7 @@ public final class MPXWriter extends AbstractProjectWriter
       for (DayOfWeek day : DayOfWeekHelper.ORDERED_DAYS)
       {
          m_buffer.append(m_delimiter);
-         m_buffer.append(DatatypeConverter.writeDayType(record.getCalendarDayType(day)));
+         m_buffer.append(DatatypeConverter.printDayType(record.getCalendarDayType(day)));
       }
 
       m_buffer.append(MPXConstants.EOL);
@@ -1242,11 +1240,6 @@ public final class MPXWriter extends AbstractProjectWriter
    private String formatAccrueType(AccrueType type)
    {
       return type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.ordinal()];
-   }
-
-   private String formatScheduleFrom(ScheduleFrom value)
-   {
-      return value == null ? null : String.valueOf(DatatypeConverter.writeScheduleFrom(value));
    }
 
    /**

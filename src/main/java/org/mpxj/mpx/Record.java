@@ -563,7 +563,7 @@ final class Record
 
       if ((field < m_fields.length) && (!m_fields[field].isEmpty()))
       {
-         result = DatatypeConverter.readScheduleFrom(Integer.parseInt(m_fields[field]));
+         result = org.mpxj.mpx.DatatypeConverter.parseScheduleFrom(m_fields[field]);
       }
       else
       {
@@ -587,7 +587,7 @@ final class Record
 
       if ((field < m_fields.length) && (!m_fields[field].isEmpty()))
       {
-         result = DateOrder.getInstance(Integer.parseInt(m_fields[field]));
+         result = org.mpxj.mpx.DatatypeConverter.parseDateOrder(m_fields[field]);
       }
       else
       {
@@ -738,7 +738,7 @@ final class Record
 
       if ((field < m_fields.length) && (!m_fields[field].isEmpty()))
       {
-         result = DatatypeConverter.readDayType(Integer.parseInt(m_fields[field]));
+         result = org.mpxj.mpx.DatatypeConverter.parseDayType(m_fields[field]);
       }
       else
       {
