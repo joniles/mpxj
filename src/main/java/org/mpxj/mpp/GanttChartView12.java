@@ -192,7 +192,7 @@ public final class GanttChartView12 extends GanttChartView
          m_alwaysRollupGanttBars = (viewPropertyData[1186] != 0);
          m_hideRollupBarsWhenSummaryExpanded = (viewPropertyData[1188] != 0);
          m_barDateFormat = DatatypeConverter.readGanttBarDateFormat(viewPropertyData[1182] + 1);
-         m_linkStyle = LinkStyle.getInstance(viewPropertyData[1155]);
+         m_linkStyle = DatatypeConverter.readLinkStyle(viewPropertyData[1155]);
       }
 
       byte[] timescaleData = props.getByteArray(PropsKey.TIMESCALE_PROPERTIES);

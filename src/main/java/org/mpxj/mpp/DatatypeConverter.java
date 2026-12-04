@@ -332,6 +332,22 @@ public final class DatatypeConverter
       return type.ordinal();
    }
 
+   /**
+    * Retrieve an instance of the enum based on its int value.
+    *
+    * @param type int type
+    * @return enum instance
+    */
+   public static LinkStyle readLinkStyle(int type)
+   {
+      if (type < 0 || type >= LinkStyle.values().length)
+      {
+         return LinkStyle.END_TOP;
+      }
+
+      return LinkStyle.values()[type];
+   }
+
    private static final GanttBarMiddleShape[] GANTT_BAR_MIDDLE_SHAPES = new GanttBarMiddleShape[]
       {
          GanttBarMiddleShape.NONE,

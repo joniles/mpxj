@@ -210,7 +210,7 @@ public final class GanttChartView14 extends GanttChartView
          m_ganttBarHeight = mapGanttBarHeight(MPPUtility.getByte(viewPropertyData, 2244));
 
          m_barDateFormat = DatatypeConverter.readGanttBarDateFormat(viewPropertyData[2247] + 1);
-         m_linkStyle = LinkStyle.getInstance(viewPropertyData[2236]);
+         m_linkStyle = DatatypeConverter.readLinkStyle(viewPropertyData[2236]);
       }
    }
 
