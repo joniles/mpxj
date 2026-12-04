@@ -169,7 +169,7 @@ public final class GanttChartView14 extends GanttChartView
          m_nonWorkingDaysCalendarName = MPPUtility.getUnicodeString(viewPropertyData, 1422);
          m_nonWorkingColor = MPPUtility.getColor(viewPropertyData, 2223);
          m_nonWorkingPattern = ChartPattern.getInstance(viewPropertyData[2235]);
-         m_nonWorkingStyle = NonWorkingTimeStyle.getInstance(viewPropertyData[2222]);
+         m_nonWorkingStyle = DatatypeConverter.readNonWorkingTimeStyle(viewPropertyData[2222]);
 
          m_timescaleShowTiers = viewPropertyData[41255];
          m_timescaleSize = viewPropertyData[1180];
@@ -181,26 +181,26 @@ public final class GanttChartView14 extends GanttChartView
 
          m_timescaleTopTier.setTickLines(viewPropertyData[41349] != 0);
          m_timescaleTopTier.setUsesFiscalYear((viewPropertyData[41361] & 0x01) != 0);
-         m_timescaleTopTier.setUnits(TimescaleUnitsHelper.getInstance(viewPropertyData[41311]));
+         m_timescaleTopTier.setUnits(DatatypeConverter.readTimescaleUnits(viewPropertyData[41311]));
          m_timescaleTopTier.setCount(viewPropertyData[41313]);
          m_timescaleTopTier.setFormat(TimescaleFormat.getInstance(ByteArrayHelper.getShort(viewPropertyData, 41315)));
-         m_timescaleTopTier.setAlignment(TimescaleAlignment.getInstance(viewPropertyData[41317]));
+         m_timescaleTopTier.setAlignment(DatatypeConverter.readTimescaleAlignment(viewPropertyData[41317]));
 
          m_timescaleMiddleTier = new TimescaleTier();
          m_timescaleMiddleTier.setTickLines((flags & 0x01) != 0);
          m_timescaleMiddleTier.setUsesFiscalYear((flags & 0x08) != 0);
-         m_timescaleMiddleTier.setUnits(TimescaleUnitsHelper.getInstance(viewPropertyData[1152]));
+         m_timescaleMiddleTier.setUnits(DatatypeConverter.readTimescaleUnits(viewPropertyData[1152]));
          m_timescaleMiddleTier.setCount(viewPropertyData[1156]);
          m_timescaleMiddleTier.setFormat(TimescaleFormat.getInstance(ByteArrayHelper.getShort(viewPropertyData, 1160)));
-         m_timescaleMiddleTier.setAlignment(TimescaleAlignment.getInstance(viewPropertyData[1166]));
+         m_timescaleMiddleTier.setAlignment(DatatypeConverter.readTimescaleAlignment(viewPropertyData[1166]));
 
          m_timescaleBottomTier = new TimescaleTier();
          m_timescaleBottomTier.setTickLines((flags & 0x02) != 0);
          m_timescaleBottomTier.setUsesFiscalYear((flags & 0x10) != 0);
-         m_timescaleBottomTier.setUnits(TimescaleUnitsHelper.getInstance(viewPropertyData[1154]));
+         m_timescaleBottomTier.setUnits(DatatypeConverter.readTimescaleUnits(viewPropertyData[1154]));
          m_timescaleBottomTier.setCount(viewPropertyData[1158]);
          m_timescaleBottomTier.setFormat(TimescaleFormat.getInstance(ByteArrayHelper.getShort(viewPropertyData, 1162)));
-         m_timescaleBottomTier.setAlignment(TimescaleAlignment.getInstance(viewPropertyData[1164]));
+         m_timescaleBottomTier.setAlignment(DatatypeConverter.readTimescaleAlignment(viewPropertyData[1164]));
 
          m_showDrawings = (viewPropertyData[2237] != 0);
          m_roundBarsToWholeDays = (viewPropertyData[2239] != 0);
@@ -209,8 +209,8 @@ public final class GanttChartView14 extends GanttChartView
          m_hideRollupBarsWhenSummaryExpanded = (viewPropertyData[2253] != 0);
          m_ganttBarHeight = mapGanttBarHeight(MPPUtility.getByte(viewPropertyData, 2244));
 
-         m_barDateFormat = GanttBarDateFormat.getInstance(viewPropertyData[2247] + 1);
-         m_linkStyle = LinkStyle.getInstance(viewPropertyData[2236]);
+         m_barDateFormat = DatatypeConverter.readGanttBarDateFormat(viewPropertyData[2247] + 1);
+         m_linkStyle = DatatypeConverter.readLinkStyle(viewPropertyData[2236]);
       }
    }
 
@@ -225,9 +225,9 @@ public final class GanttChartView14 extends GanttChartView
    {
       //System.out.println(offset+ ": " + ByteArrayHelper.hexdump(data, offset, 30, false));
       Color normalLineColor = MPPUtility.getColor(data, offset);
-      LineStyle normalLineStyle = LineStyle.getInstance(data[offset + 13]);
+      LineStyle normalLineStyle = DatatypeConverter.readLineStyle(data[offset + 13]);
       int intervalNumber = data[offset + 14];
-      LineStyle intervalLineStyle = LineStyle.getInstance(data[offset + 15]);
+      LineStyle intervalLineStyle = DatatypeConverter.readLineStyle(data[offset + 15]);
       Color intervalLineColor = MPPUtility.getColor(data, offset + 16);
       return new GridLines(normalLineColor, normalLineStyle, intervalNumber, intervalLineStyle, intervalLineColor);
    }
@@ -260,7 +260,7 @@ public final class GanttChartView14 extends GanttChartView
       else
       {
          backgroundColor = MPPUtility.getColor(data, offset + 16);
-         backgroundPattern = BackgroundPattern.getInstance(ByteArrayHelper.getShort(data, offset + 28));
+         backgroundPattern = DatatypeConverter.readBackgroundPattern(ByteArrayHelper.getShort(data, offset + 28));
       }
 
       boolean bold = ((style & 0x01) != 0);
@@ -294,7 +294,7 @@ public final class GanttChartView14 extends GanttChartView
       Color color = MPPUtility.getColor(data, offset + 12);
       int change = ByteArrayHelper.getShort(data, offset + 40);
       Color backgroundColor = MPPUtility.getColor(data, offset + 24);
-      BackgroundPattern backgroundPattern = BackgroundPattern.getInstance(ByteArrayHelper.getShort(data, offset + 36));
+      BackgroundPattern backgroundPattern = DatatypeConverter.readBackgroundPattern(ByteArrayHelper.getShort(data, offset + 36));
 
       FontBase fontBase = fontBases.get(index);
 
@@ -322,7 +322,7 @@ public final class GanttChartView14 extends GanttChartView
       m_progressLinesEnabled = (progressLineData[0] != 0);
       m_progressLinesAtCurrentDate = (progressLineData[2] != 0);
       m_progressLinesAtRecurringIntervals = (progressLineData[4] != 0);
-      m_progressLinesInterval = Interval.getInstance(progressLineData[6]);
+      m_progressLinesInterval = DatatypeConverter.readInterval(progressLineData[6]);
       m_progressLinesIntervalDailyDayNumber = progressLineData[8];
       m_progressLinesIntervalDailyWorkday = (progressLineData[10] != 0);
       m_progressLinesIntervalWeekleyWeekNumber = progressLineData[12];
@@ -348,11 +348,11 @@ public final class GanttChartView14 extends GanttChartView
       m_progressLinesDateFormat = ByteArrayHelper.getShort(progressLineData, 58);
       m_progressLinesFontStyle = getFontStyle(progressLineData, 60, fontBases, true);
       m_progressLinesCurrentLineColor = MPPUtility.getColor(progressLineData, 92);
-      m_progressLinesCurrentLineStyle = LineStyle.getInstance(progressLineData[104]);
+      m_progressLinesCurrentLineStyle = DatatypeConverter.readLineStyle(progressLineData[104]);
       m_progressLinesCurrentProgressPointColor = MPPUtility.getColor(progressLineData, 105);
       m_progressLinesCurrentProgressPointShape = progressLineData[117];
       m_progressLinesOtherLineColor = MPPUtility.getColor(progressLineData, 118);
-      m_progressLinesOtherLineStyle = LineStyle.getInstance(progressLineData[130]);
+      m_progressLinesOtherLineStyle = DatatypeConverter.readLineStyle(progressLineData[130]);
       m_progressLinesOtherProgressPointColor = MPPUtility.getColor(progressLineData, 131);
       m_progressLinesOtherProgressPointShape = progressLineData[143];
 

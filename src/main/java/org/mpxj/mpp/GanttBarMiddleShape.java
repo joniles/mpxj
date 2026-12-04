@@ -1,8 +1,7 @@
 /*
  * file:       GanttBarMiddleShape.java
  * author:     Tom Ollar
- * copyright:  (c) Packwood Software 2009
- * date:       04/04/2009
+ * date:       2009-04-04
  */
 
 /*
@@ -23,109 +22,17 @@
 
 package org.mpxj.mpp;
 
-import org.mpxj.MpxjEnum;
-import org.mpxj.common.EnumHelper;
-import org.mpxj.common.NumberHelper;
-
 /**
  * Represents the shape type used to draw the middle section of a Gantt bar.
  */
-public enum GanttBarMiddleShape implements MpxjEnum
+public enum GanttBarMiddleShape
 {
-   NONE(0, "None"),
-   ROUNDED(1, "Rounded"),
-   TOPTHINROUNDED(2, "Top Thin Rounded"),
-   MIDDLETHINROUNDED(3, "Middle Thin Rounded"),
-   BOTTOMTHINROUNDED(4, "Bottom Thin Rounded"),
-   TOPLINE(5, "Top Line"),
-   MIDDLELINE(6, "Middle Line"),
-   BOTTOMLINE(7, "Bottom Line");
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    * @param name name of the enum
-    */
-   GanttBarMiddleShape(int type, String name)
-   {
-      m_value = type;
-      m_name = name;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static GanttBarMiddleShape getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = NONE.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static GanttBarMiddleShape getInstance(Number type)
-   {
-      int value;
-      if (type == null)
-      {
-         value = -1;
-      }
-      else
-      {
-         value = NumberHelper.getInt(type);
-      }
-      return (getInstance(value));
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Retrieve the line style name. Currently this is not localised.
-    *
-    * @return style name
-    */
-   public String getName()
-   {
-      return (m_name);
-   }
-
-   /**
-    * Retrieve the String representation of this line style.
-    *
-    * @return String representation of this line style
-    */
-   @Override public String toString()
-   {
-      return (getName());
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final GanttBarMiddleShape[] TYPE_VALUES = EnumHelper.createTypeArray(GanttBarMiddleShape.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
-   private final String m_name;
+   NONE,
+   ROUNDED,
+   TOP_THIN_ROUNDED,
+   MIDDLE_THIN_ROUNDED,
+   BOTTOM_THIN_ROUNDED,
+   TOP_LINE,
+   MIDDLE_LINE,
+   BOTTOM_LINE,
 }

@@ -175,7 +175,7 @@ public class MppGroupTest
       assertEquals(1, clause.getGroupOn());
       assertEquals(5, ((Double) clause.getStartAt()).intValue());
       assertEquals(6, ((Double) clause.getGroupInterval()).intValue());
-      assertEquals(BackgroundPattern.LIGHTDOTTED, clause.getPattern());
+      assertEquals(BackgroundPattern.LIGHT_DOTTED, clause.getPattern());
 
       //
       // Test clause 4
