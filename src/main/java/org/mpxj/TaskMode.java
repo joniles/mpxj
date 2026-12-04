@@ -23,79 +23,11 @@
 
 package org.mpxj;
 
-import org.mpxj.common.EnumHelper;
-import org.mpxj.common.NumberHelper;
-
 /**
  * Represents task mode values.
  */
-public enum TaskMode implements MpxjEnum
+public enum TaskMode
 {
-   MANUALLY_SCHEDULED(0),
-   AUTO_SCHEDULED(1);
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    */
-   TaskMode(int type)
-   {
-      m_value = type;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static TaskMode getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = AUTO_SCHEDULED.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static TaskMode getInstance(Number type)
-   {
-      int value;
-      if (type == null)
-      {
-         value = -1;
-      }
-      else
-      {
-         value = NumberHelper.getInt(type);
-      }
-      return (getInstance(value));
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final TaskMode[] TYPE_VALUES = EnumHelper.createTypeArray(TaskMode.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
+   MANUALLY_SCHEDULED,
+   AUTO_SCHEDULED;
 }

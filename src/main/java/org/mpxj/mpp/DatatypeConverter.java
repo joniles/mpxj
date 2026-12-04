@@ -8,6 +8,7 @@ import org.mpxj.BookingType;
 import org.mpxj.ConstraintType;
 import org.mpxj.DayType;
 import org.mpxj.ScheduleFrom;
+import org.mpxj.TaskMode;
 import org.mpxj.TaskType;
 import org.mpxj.TimescaleUnits;
 import org.mpxj.ViewType;
@@ -346,6 +347,21 @@ public final class DatatypeConverter
       }
 
       return LinkStyle.values()[type];
+   }
+
+   /**
+    * Retrieve an instance of the enum based on its int value.
+    *
+    * @param type int type
+    * @return enum instance
+    */
+   public static TaskMode readTaskMode(int type)
+   {
+      if (type < 0 || type >= TaskMode.values().length)
+      {
+         return TaskMode.AUTO_SCHEDULED;
+      }
+      return TaskMode.values()[type];
    }
 
    private static final GanttBarMiddleShape[] GANTT_BAR_MIDDLE_SHAPES = new GanttBarMiddleShape[]
