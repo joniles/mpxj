@@ -36,7 +36,6 @@ import java.util.Set;
 import org.mpxj.CustomFieldContainer;
 import org.mpxj.DataType;
 import org.mpxj.Duration;
-import org.mpxj.EarnedValueMethod;
 import org.mpxj.FieldContainer;
 import org.mpxj.FieldType;
 import org.mpxj.FieldTypeClass;
@@ -945,7 +944,7 @@ abstract class FieldMap
 
                   case EARNED_VALUE_METHOD:
                   {
-                     result = EarnedValueMethod.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readEarnedValueMethod(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -1081,7 +1080,7 @@ abstract class FieldMap
 
             case EARNED_VALUE_METHOD:
             {
-               result = EarnedValueMethod.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readEarnedValueMethod(varData.getShort(id, m_varDataKey));
                break;
             }
 

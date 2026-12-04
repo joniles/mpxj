@@ -1,8 +1,7 @@
 /*
  * file:       LinkStyle.java
  * author:     Jon Iles
- * copyright:  (c) Packwood Software 2005
- * date:       Apr 7, 2005
+ * date:       2005-04-07
  */
 
 /*

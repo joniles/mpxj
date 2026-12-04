@@ -699,7 +699,7 @@ public final class DatatypeConverter
     */
    public static final BigInteger printEarnedValueMethod(EarnedValueMethod value)
    {
-      return (value == null ? BigInteger.valueOf(EarnedValueMethod.PERCENT_COMPLETE.getValue()) : BigInteger.valueOf(value.getValue()));
+      return BigInteger.valueOf(org.mpxj.mpp.DatatypeConverter.writeEarnedValueMethod(value));
    }
 
    /**
@@ -710,7 +710,7 @@ public final class DatatypeConverter
     */
    public static final EarnedValueMethod parseEarnedValueMethod(Number value)
    {
-      return (EarnedValueMethod.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readEarnedValueMethod(NumberHelper.getInt(value)));
    }
 
    /**
