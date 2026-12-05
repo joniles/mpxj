@@ -43,7 +43,6 @@ import org.mpxj.Priority;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
-import org.mpxj.ResourceRequestType;
 import org.mpxj.RtfNotes;
 import org.mpxj.TimeUnit;
 import org.mpxj.UserDefinedField;
@@ -950,7 +949,7 @@ abstract class FieldMap
 
                   case RESOURCE_REQUEST_TYPE:
                   {
-                     result = ResourceRequestType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readResourceRequestType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -1086,7 +1085,7 @@ abstract class FieldMap
 
             case RESOURCE_REQUEST_TYPE:
             {
-               result = ResourceRequestType.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readResourceRequestType(varData.getShort(id, m_varDataKey));
                break;
             }
 
