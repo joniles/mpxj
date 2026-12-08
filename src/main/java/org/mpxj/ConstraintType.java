@@ -1,8 +1,7 @@
 /*
  * file:       ConstraintType.java
  * author:     Jon Iles
- * copyright:  (c) Packwood Software 2002-2003
- * date:       01/02/2003
+ * date:       2003-02-01
  */
 
 /*
@@ -23,90 +22,19 @@
 
 package org.mpxj;
 
-import org.mpxj.common.EnumHelper;
-import org.mpxj.common.NumberHelper;
-
 /**
- * This class is used to represent a constraint type. It provides a mapping
- * between the textual description of a constraint type found in an MPX
- * file, and an enumerated representation that can be more easily manipulated
- * programmatically.
+ * Constraint types recognised by MPXJ.
  */
-public enum ConstraintType implements MpxjEnum
+public enum ConstraintType
 {
-   AS_SOON_AS_POSSIBLE(0),
-   AS_LATE_AS_POSSIBLE(1),
-   MUST_START_ON(2),
-   MUST_FINISH_ON(3),
-   START_NO_EARLIER_THAN(4),
-   START_NO_LATER_THAN(5),
-   FINISH_NO_EARLIER_THAN(6),
-   FINISH_NO_LATER_THAN(7),
-   START_ON(8),
-   FINISH_ON(9);
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    */
-   ConstraintType(int type)
-   {
-      m_value = type;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static ConstraintType getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = AS_SOON_AS_POSSIBLE.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static ConstraintType getInstance(Number type)
-   {
-      int value;
-      if (type == null)
-      {
-         value = -1;
-      }
-      else
-      {
-         value = NumberHelper.getInt(type);
-      }
-      return (getInstance(value));
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final ConstraintType[] TYPE_VALUES = EnumHelper.createTypeArray(ConstraintType.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
+   AS_SOON_AS_POSSIBLE,
+   AS_LATE_AS_POSSIBLE,
+   MUST_START_ON,
+   MUST_FINISH_ON,
+   START_NO_EARLIER_THAN,
+   START_NO_LATER_THAN,
+   FINISH_NO_EARLIER_THAN,
+   FINISH_NO_LATER_THAN,
+   START_ON,
+   FINISH_ON;
 }

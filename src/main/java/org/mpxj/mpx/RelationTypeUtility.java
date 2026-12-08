@@ -26,6 +26,7 @@ package org.mpxj.mpx;
 import java.util.Locale;
 
 import org.mpxj.RelationType;
+import org.mpxj.mpp.DatatypeConverter;
 
 /**
  * This class contains method relating to managing RelationType instances
@@ -67,7 +68,7 @@ final class RelationTypeUtility
       RelationType result = null;
       if (index != -1)
       {
-         result = RelationType.getInstance(index);
+         result = DatatypeConverter.readRelationType(index);
       }
 
       return (result);

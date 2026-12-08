@@ -32,10 +32,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.mpxj.AccrueType;
 import org.mpxj.AssignmentField;
 import org.mpxj.Availability;
-import org.mpxj.ConstraintType;
 import org.mpxj.CostRateTable;
 import org.mpxj.CostRateTableEntry;
 import org.mpxj.DataType;
@@ -54,13 +52,11 @@ import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
 import org.mpxj.Relation;
-import org.mpxj.RelationType;
 import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceField;
 import org.mpxj.ResourceType;
 import org.mpxj.RtfNotes;
-import org.mpxj.ScheduleFrom;
 import org.mpxj.Task;
 import org.mpxj.TaskField;
 import org.mpxj.TimeUnit;
@@ -75,7 +71,7 @@ import org.mpxj.common.NumberHelper;
 import org.mpxj.common.Pair;
 import org.mpxj.common.RateHelper;
 import org.mpxj.listener.ProjectListener;
-import org.mpxj.mpp.TaskTypeHelper;
+import org.mpxj.mpp.DatatypeConverter;
 import org.mpxj.mpp.WorkContourHelper;
 
 /**
@@ -508,7 +504,7 @@ abstract class MPD9AbstractReader
       properties.setManager(row.getString("PROJ_PROP_MANAGER"));
       properties.setStartDate(row.getDate("PROJ_INFO_START_DATE"));
       properties.setFinishDate(row.getDate("PROJ_INFO_FINISH_DATE"));
-      properties.setScheduleFrom(ScheduleFrom.getInstance(1 - row.getInt("PROJ_INFO_SCHED_FROM")));
+      properties.setScheduleFrom(DatatypeConverter.readScheduleFrom(1 - row.getInt("PROJ_INFO_SCHED_FROM")));
       properties.setCurrentDate(row.getDate("PROJ_INFO_CURRENT_DATE"));
       //properties.setComments();
       //properties.setCost();
@@ -560,11 +556,11 @@ abstract class MPD9AbstractReader
       properties.setNewTasksEffortDriven(row.getBoolean("PROJ_OPT_NEW_ARE_EFFORT_DRIVEN"));
       //properties.setMoveRemainingStartsForward();
       //properties.setActualsInSync(row.getInt("PROJ_ACTUALS_SYNCH") != 0); // Not in MPP9 MPD?
-      properties.setDefaultTaskType(TaskTypeHelper.getInstance(row.getInt("PROJ_OPT_DEF_TASK_TYPE")));
+      properties.setDefaultTaskType(DatatypeConverter.readTaskType(row.getInt("PROJ_OPT_DEF_TASK_TYPE")));
       //properties.setEarnedValueMethod();
       properties.setCreationDate(row.getDate("PROJ_CREATION_DATE"));
       //properties.setExtendedCreationDate(row.getDate("PROJ_CREATION_DATE_EX")); // Not in MPP9 MPD?
-      properties.setDefaultFixedCostAccrual(AccrueType.getInstance(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
+      properties.setDefaultFixedCostAccrual(DatatypeConverter.readAccrueType(row.getInt("PROJ_OPT_DEF_FIX_COST_ACCRUAL")));
       properties.setCriticalSlackLimit(Duration.getInstance(row.getInt("PROJ_OPT_CRITICAL_SLACK_LIMIT"), TimeUnit.DAYS));
       //properties.setBaselineForEarnedValue;
       properties.setFiscalYearStartMonth(row.getInteger("PROJ_OPT_FY_START_MONTH"));
@@ -744,7 +740,7 @@ abstract class MPD9AbstractReader
       if (uniqueID != null && uniqueID.intValue() >= 0)
       {
          Resource resource = m_project.addResource();
-         resource.setAccrueAt(AccrueType.getInstance(row.getInt("RES_ACCRUE_AT")));
+         resource.setAccrueAt(DatatypeConverter.readAccrueType(row.getInt("RES_ACCRUE_AT")));
          resource.setActualCost(getDefaultOnNull(row.getCurrency("RES_ACT_COST"), NumberHelper.DOUBLE_ZERO));
          resource.setActualOvertimeCost(row.getCurrency("RES_ACT_OVT_COST"));
          resource.setActualOvertimeWork(row.getDuration("RES_ACT_OVT_WORK"));
@@ -1174,7 +1170,7 @@ abstract class MPD9AbstractReader
          task.setCalendar(m_project.getCalendarByUniqueID(row.getInteger("TASK_CAL_UID")));
          //task.setConfirmed();
          task.setConstraintDate(row.getDate("TASK_CONSTRAINT_DATE"));
-         task.setConstraintType(ConstraintType.getInstance(row.getInt("TASK_CONSTRAINT_TYPE")));
+         task.setConstraintType(DatatypeConverter.readConstraintType(row.getInt("TASK_CONSTRAINT_TYPE")));
          //task.setContact();
          task.setCost(row.getCurrency("TASK_COST"));
          //task.setCost1();
@@ -1239,7 +1235,7 @@ abstract class MPD9AbstractReader
          //task.setFinishVariance(MPDUtility.getAdjustedDuration(m_project, row.getInt("TASK_FINISH_VAR"), durationFormat)); // Calculate for consistent results?
          //task.setFixed();
          task.setFixedCost(row.getCurrency("TASK_FIXED_COST"));
-         task.setFixedCostAccrual(AccrueType.getInstance(row.getInt("TASK_FIXED_COST_ACCRUAL")));
+         task.setFixedCostAccrual(DatatypeConverter.readAccrueType(row.getInt("TASK_FIXED_COST_ACCRUAL")));
          //task.setFlag1();
          //task.setFlag2();
          //task.setFlag3();
@@ -1379,7 +1375,7 @@ abstract class MPD9AbstractReader
          //task.setText29();
          //task.setText30();
          //task.setTotalSlack(row.getDuration("TASK_TOTAL_SLACK")); //@todo FIX ME
-         task.setType(TaskTypeHelper.getInstance(row.getInt("TASK_TYPE")));
+         task.setType(DatatypeConverter.readTaskType(row.getInt("TASK_TYPE")));
          task.setUniqueID(uniqueID);
          //task.setUpdateNeeded();
          task.setWBS(row.getString("TASK_WBS"));
@@ -1471,7 +1467,7 @@ abstract class MPD9AbstractReader
       {
          Relation relation = successorTask.addPredecessor(new Relation.Builder()
             .predecessorTask(predecessorTask)
-            .type(RelationType.getInstance(row.getInt("LINK_TYPE")))
+            .type(DatatypeConverter.readRelationType(row.getInt("LINK_TYPE")))
             .lag(MPDUtility.getDuration(row.getDouble("LINK_LAG").doubleValue(), MPDUtility.getDurationTimeUnits(row.getInt("LINK_LAG_FMT"))))
             .uniqueID(row.getInteger("LINK_UID")));
          m_eventManager.fireRelationReadEvent(relation);

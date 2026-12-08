@@ -24,7 +24,6 @@
 package org.mpxj.mpp;
 
 import org.mpxj.ProjectFile;
-import org.mpxj.ViewType;
 import org.mpxj.common.ByteArrayHelper;
 
 /**
@@ -49,6 +48,6 @@ public final class View8 extends AbstractMppView
 
       m_id = Integer.valueOf(ByteArrayHelper.getInt(data, 0));
       m_name = MPPUtility.removeAmpersands(MPPUtility.getUnicodeString(data, 4));
-      m_type = ViewType.getInstance(ByteArrayHelper.getShort(data, 116));
+      m_type = DatatypeConverter.readViewType(ByteArrayHelper.getShort(data, 116));
    }
 }

@@ -1,8 +1,7 @@
 /*
  * file:       DateOrder.java
  * author:     Jon Iles
- * copyright:  (c) Packwood Software 2002-2003
- * date:       04/01/2005
+ * date:       2005-01-04
  */
 
 /*
@@ -23,91 +22,12 @@
 
 package org.mpxj;
 
-import org.mpxj.common.EnumHelper;
-import org.mpxj.common.NumberHelper;
-
 /**
  * Instances of this class represent enumerated date order values.
  */
-public enum DateOrder implements MpxjEnum
+public enum DateOrder
 {
-   MDY(0),
-   DMY(1),
-   YMD(2);
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    */
-   DateOrder(int type)
-   {
-      m_value = type;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static DateOrder getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = MDY.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static DateOrder getInstance(Number type)
-   {
-      int value;
-      if (type == null)
-      {
-         value = -1;
-      }
-      else
-      {
-         value = NumberHelper.getInt(type);
-      }
-      return (getInstance(value));
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Returns a string representation of the date order type
-    * to be used as part of an MPX file.
-    *
-    * @return string representation
-    */
-   @Override public String toString()
-   {
-      return (Integer.toString(m_value));
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final DateOrder[] TYPE_VALUES = EnumHelper.createTypeArray(DateOrder.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
+   MDY,
+   DMY,
+   YMD;
 }

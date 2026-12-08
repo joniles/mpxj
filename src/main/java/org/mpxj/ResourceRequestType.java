@@ -23,80 +23,12 @@
 
 package org.mpxj;
 
-import org.mpxj.common.EnumHelper;
-import org.mpxj.common.NumberHelper;
-
 /**
  * Instances of this class represent enumerated resource request type values.
  */
-public enum ResourceRequestType implements MpxjEnum
+public enum ResourceRequestType
 {
-   NONE(0),
-   REQUEST(1),
-   DEMAND(2);
-
-   /**
-    * Private constructor.
-    *
-    * @param type int version of the enum
-    */
-   ResourceRequestType(int type)
-   {
-      m_value = type;
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static ResourceRequestType getInstance(int type)
-   {
-      if (type < 0 || type >= TYPE_VALUES.length)
-      {
-         type = NONE.getValue();
-      }
-      return (TYPE_VALUES[type]);
-   }
-
-   /**
-    * Retrieve an instance of the enum based on its int value.
-    *
-    * @param type int type
-    * @return enum instance
-    */
-   public static ResourceRequestType getInstance(Number type)
-   {
-      int value;
-      if (type == null)
-      {
-         value = -1;
-      }
-      else
-      {
-         value = NumberHelper.getInt(type);
-      }
-      return (getInstance(value));
-   }
-
-   /**
-    * Accessor method used to retrieve the numeric representation of the enum.
-    *
-    * @return int representation of the enum
-    */
-   @Override public int getValue()
-   {
-      return (m_value);
-   }
-
-   /**
-    * Array mapping int types to enums.
-    */
-   private static final ResourceRequestType[] TYPE_VALUES = EnumHelper.createTypeArray(ResourceRequestType.class);
-
-   /**
-    * Internal representation of the enum int type.
-    */
-   private final int m_value;
+   NONE,
+   REQUEST,
+   DEMAND;
 }

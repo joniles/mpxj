@@ -42,8 +42,8 @@ public enum ProgressLineDay implements MpxjEnum
    FRIDAY(6, DayOfWeek.FRIDAY),
    SATURDAY(7, DayOfWeek.SATURDAY),
    DAY(8, null),
-   WORKINGDAY(9, null),
-   NONWORKINGDAY(10, null);
+   WORKING_DAY(9, null),
+   NON_WORKING_DAY(10, null);
 
    /**
     * Private constructor.

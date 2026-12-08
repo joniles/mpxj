@@ -57,6 +57,7 @@ import org.mpxj.ProjectCalendarException;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Relation;
+import org.mpxj.RelationType;
 import org.mpxj.Task;
 import org.mpxj.TimeUnit;
 import org.mpxj.common.NumberHelper;
@@ -376,11 +377,7 @@ public final class SDEFWriter extends AbstractProjectWriter
             m_buffer.append("PRED ");
             m_buffer.append(getActivityID(pred.getSuccessorTask())).append(" ");
             m_buffer.append(getActivityID(pred.getPredecessorTask())).append(" ");
-            String type = "C"; // default finish-to-start
-            if (!pred.getType().toString().equals("FS"))
-            {
-               type = pred.getType().toString().substring(0, 1);
-            }
+            String type = RELATION_TYPES[pred.getType().ordinal()];
             m_buffer.append(type).append(" ");
 
             Duration dd = pred.getLag();
@@ -585,6 +582,8 @@ public final class SDEFWriter extends AbstractProjectWriter
    private OutputStreamWriter m_writer;
    private StringBuilder m_buffer;
    private Charset m_charset = StandardCharsets.US_ASCII;
+
+   private static final String[] RELATION_TYPES = new String[] {"F", "C", "S", "S"};
    private static final int MAX_EXCEPTIONS_PER_RECORD = 15;
    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("ddMMMyy", Locale.ENGLISH);
    private static final ThreadLocal<DecimalFormat> DECIMAL_FORMAT = ThreadLocal.withInitial(() -> new DecimalFormat("#0.00", DecimalFormatSymbols.getInstance(Locale.ROOT)));

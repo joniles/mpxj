@@ -36,9 +36,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import org.mpxj.AccrueType;
-import org.mpxj.BookingType;
-import org.mpxj.ConstraintType;
 import org.mpxj.CurrencySymbolPosition;
 import org.mpxj.DataType;
 import org.mpxj.Duration;
@@ -53,7 +50,7 @@ import org.mpxj.common.BooleanHelper;
 import org.mpxj.common.DayOfWeekHelper;
 import org.mpxj.common.LocalDateTimeHelper;
 import org.mpxj.common.NumberHelper;
-import org.mpxj.mpp.TaskTypeHelper;
+import org.mpxj.mpp.DatatypeConverter;
 import org.mpxj.mpp.WorkContourHelper;
 
 /**
@@ -234,7 +231,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case ACCRUE:
          {
-            return AccrueType.getInstance((Integer) value);
+            return DatatypeConverter.readAccrueType((Integer) value);
          }
 
          case DAY:
@@ -249,7 +246,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case TASK_TYPE:
          {
-            return TaskTypeHelper.getInstance(NumberHelper.getInt((Integer) value));
+            return DatatypeConverter.readTaskType(NumberHelper.getInt((Integer) value));
          }
 
          case CURRENCY_SYMBOL_POSITION:
@@ -269,7 +266,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case BOOKING_TYPE:
          {
-            return BookingType.getInstance(NumberHelper.getInt((Integer) value));
+            return DatatypeConverter.readBookingType(NumberHelper.getInt((Integer) value));
          }
 
          case RATE_UNITS:
@@ -289,7 +286,7 @@ class MapRow extends LinkedHashMap<String, Object>
 
          case CONSTRAINT:
          {
-            return ConstraintType.getInstance(NumberHelper.getInt((Integer) value) - 1);
+            return DatatypeConverter.readConstraintType(NumberHelper.getInt((Integer) value) - 1);
          }
 
          case NUMERIC:

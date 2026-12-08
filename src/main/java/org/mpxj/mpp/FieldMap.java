@@ -33,13 +33,9 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
-import org.mpxj.AccrueType;
-import org.mpxj.BookingType;
-import org.mpxj.ConstraintType;
 import org.mpxj.CustomFieldContainer;
 import org.mpxj.DataType;
 import org.mpxj.Duration;
-import org.mpxj.EarnedValueMethod;
 import org.mpxj.FieldContainer;
 import org.mpxj.FieldType;
 import org.mpxj.FieldTypeClass;
@@ -47,7 +43,6 @@ import org.mpxj.Priority;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
-import org.mpxj.ResourceRequestType;
 import org.mpxj.RtfNotes;
 import org.mpxj.TimeUnit;
 import org.mpxj.UserDefinedField;
@@ -856,7 +851,7 @@ abstract class FieldMap
 
                   case CONSTRAINT:
                   {
-                     result = ConstraintType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readConstraintType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -874,13 +869,13 @@ abstract class FieldMap
 
                   case TASK_TYPE:
                   {
-                     result = TaskTypeHelper.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readTaskType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
                   case ACCRUE:
                   {
-                     result = AccrueType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readAccrueType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -948,13 +943,13 @@ abstract class FieldMap
 
                   case EARNED_VALUE_METHOD:
                   {
-                     result = EarnedValueMethod.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readEarnedValueMethod(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
                   case RESOURCE_REQUEST_TYPE:
                   {
-                     result = ResourceRequestType.getInstance(ByteArrayHelper.getShort(data, m_fixedDataOffset));
+                     result = DatatypeConverter.readResourceRequestType(ByteArrayHelper.getShort(data, m_fixedDataOffset));
                      break;
                   }
 
@@ -1084,19 +1079,19 @@ abstract class FieldMap
 
             case EARNED_VALUE_METHOD:
             {
-               result = EarnedValueMethod.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readEarnedValueMethod(varData.getShort(id, m_varDataKey));
                break;
             }
 
             case RESOURCE_REQUEST_TYPE:
             {
-               result = ResourceRequestType.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readResourceRequestType(varData.getShort(id, m_varDataKey));
                break;
             }
 
             case ACCRUE:
             {
-               result = AccrueType.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readAccrueType(varData.getShort(id, m_varDataKey));
                break;
             }
 
@@ -1127,7 +1122,7 @@ abstract class FieldMap
 
             case BOOKING_TYPE:
             {
-               result = BookingType.getInstance(varData.getShort(id, m_varDataKey));
+               result = DatatypeConverter.readBookingType(varData.getShort(id, m_varDataKey));
                break;
             }
 

@@ -1850,7 +1850,7 @@ public final class MSPDIReader extends AbstractProjectStreamReader implements Ha
       RelationType type;
       if (link.getType() != null)
       {
-         type = RelationType.getInstance(link.getType().intValue());
+         type = org.mpxj.mpp.DatatypeConverter.readRelationType(link.getType().intValue());
       }
       else
       {

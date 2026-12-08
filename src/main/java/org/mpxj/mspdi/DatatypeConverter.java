@@ -63,7 +63,6 @@ import org.mpxj.common.MicrosoftProjectConstants;
 import org.mpxj.common.NumberHelper;
 import org.mpxj.common.RateHelper;
 import org.mpxj.common.XmlHelper;
-import org.mpxj.mpp.TaskTypeHelper;
 import org.mpxj.mpp.WorkContourHelper;
 
 /**
@@ -520,7 +519,11 @@ public final class DatatypeConverter
     */
    public static final String printAccrueType(AccrueType value)
    {
-      return (Integer.toString(value == null ? AccrueType.PRORATED.getValue() : value.getValue()));
+      if (value == null)
+      {
+         value = AccrueType.PRORATED;
+      }
+      return (Integer.toString(value.ordinal() + 1));
    }
 
    /**
@@ -531,7 +534,7 @@ public final class DatatypeConverter
     */
    public static final AccrueType parseAccrueType(String value)
    {
-      return (AccrueType.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readAccrueType(NumberHelper.getInt(value)));
    }
 
    /**
@@ -647,7 +650,12 @@ public final class DatatypeConverter
     */
    public static final String printBookingType(BookingType value)
    {
-      return (Integer.toString(value == null ? BookingType.COMMITTED.getValue() : value.getValue()));
+      if (value == null)
+      {
+         value = BookingType.COMMITTED;
+      }
+
+      return (Integer.toString(value.ordinal()));
    }
 
    /**
@@ -658,7 +666,7 @@ public final class DatatypeConverter
     */
    public static final BookingType parseBookingType(String value)
    {
-      return (BookingType.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readBookingType(NumberHelper.getInt(value)));
    }
 
    /**
@@ -669,7 +677,7 @@ public final class DatatypeConverter
     */
    public static final String printTaskType(TaskType value)
    {
-      return Integer.toString(TaskTypeHelper.getValue(value));
+      return Integer.toString(org.mpxj.mpp.DatatypeConverter.writeTaskType(value));
    }
 
    /**
@@ -680,7 +688,7 @@ public final class DatatypeConverter
     */
    public static final TaskType parseTaskType(String value)
    {
-      return TaskTypeHelper.getInstance(NumberHelper.getInt(value));
+      return org.mpxj.mpp.DatatypeConverter.readTaskType(NumberHelper.getInt(value));
    }
 
    /**
@@ -691,7 +699,7 @@ public final class DatatypeConverter
     */
    public static final BigInteger printEarnedValueMethod(EarnedValueMethod value)
    {
-      return (value == null ? BigInteger.valueOf(EarnedValueMethod.PERCENT_COMPLETE.getValue()) : BigInteger.valueOf(value.getValue()));
+      return BigInteger.valueOf(org.mpxj.mpp.DatatypeConverter.writeEarnedValueMethod(value));
    }
 
    /**
@@ -702,7 +710,7 @@ public final class DatatypeConverter
     */
    public static final EarnedValueMethod parseEarnedValueMethod(Number value)
    {
-      return (EarnedValueMethod.getInstance(NumberHelper.getInt(value)));
+      return (org.mpxj.mpp.DatatypeConverter.readEarnedValueMethod(NumberHelper.getInt(value)));
    }
 
    /**
@@ -1799,7 +1807,7 @@ public final class DatatypeConverter
     */
    public static final ConstraintType parseConstraintType(Number value)
    {
-      return (ConstraintType.getInstance(value));
+      return value == null ? ConstraintType.AS_SOON_AS_POSSIBLE : org.mpxj.mpp.DatatypeConverter.readConstraintType(value.intValue());
    }
 
    /**
@@ -1835,7 +1843,7 @@ public final class DatatypeConverter
          }
       }
 
-      return BigInteger.valueOf(value.getValue());
+      return BigInteger.valueOf(value.ordinal());
    }
 
    /**

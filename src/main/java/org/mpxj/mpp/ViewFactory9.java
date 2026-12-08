@@ -46,7 +46,7 @@ class ViewFactory9 implements ViewFactory
       }
       else
       {
-         ViewType type = ViewType.getInstance(ByteArrayHelper.getShort(fixedData, 112));
+         ViewType type = DatatypeConverter.readViewType(ByteArrayHelper.getShort(fixedData, 112));
          if (type == ViewType.GANTT_CHART)
          {
             view = new GanttChartView9(file, fixedMeta, fixedData, varData, fontBases);

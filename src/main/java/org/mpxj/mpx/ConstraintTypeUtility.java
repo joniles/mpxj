@@ -26,6 +26,7 @@ package org.mpxj.mpx;
 import java.util.Locale;
 
 import org.mpxj.ConstraintType;
+import org.mpxj.mpp.DatatypeConverter;
 
 /**
  * This class contains method relating to managing ConstraintType instances
@@ -64,6 +65,6 @@ final class ConstraintTypeUtility
          }
       }
 
-      return (ConstraintType.getInstance(index));
+      return (DatatypeConverter.readConstraintType(index));
    }
 }

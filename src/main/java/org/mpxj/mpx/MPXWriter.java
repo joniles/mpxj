@@ -46,10 +46,10 @@ import java.util.stream.Collectors;
 import org.mpxj.AccrueType;
 import org.mpxj.ConstraintType;
 import org.mpxj.DataType;
-import org.mpxj.DayType;
 import org.mpxj.Duration;
 import org.mpxj.EventManager;
 import org.mpxj.FieldType;
+import org.mpxj.FileVersion;
 import org.mpxj.LocalTimeRange;
 import org.mpxj.Priority;
 import org.mpxj.ProjectCalendar;
@@ -66,6 +66,7 @@ import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceAssignmentWorkgroupFields;
 import org.mpxj.ResourceField;
+import org.mpxj.ScheduleFrom;
 import org.mpxj.Task;
 import org.mpxj.TaskField;
 import org.mpxj.TaskType;
@@ -177,7 +178,7 @@ public final class MPXWriter extends AbstractProjectWriter
       m_buffer.append(m_delimiter);
       m_buffer.append(properties.getMpxProgramName());
       m_buffer.append(m_delimiter);
-      m_buffer.append(properties.getMpxFileVersion());
+      m_buffer.append(getFileVersion(properties.getMpxFileVersion()));
       m_buffer.append(m_delimiter);
       m_buffer.append(properties.getMpxCodePage());
       m_buffer.append(MPXConstants.EOL);
@@ -240,7 +241,7 @@ public final class MPXWriter extends AbstractProjectWriter
       //
       m_buffer.append(MPXConstants.DATE_TIME_SETTINGS_RECORD_NUMBER);
       m_buffer.append(m_delimiter);
-      m_buffer.append(format(properties.getDateOrder()));
+      m_buffer.append(DatatypeConverter.printDateOrder(properties.getDateOrder()));
       m_buffer.append(m_delimiter);
       m_buffer.append(format(properties.getTimeFormat()));
       m_buffer.append(m_delimiter);
@@ -294,7 +295,7 @@ public final class MPXWriter extends AbstractProjectWriter
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getFinishDate())));
       m_buffer.append(m_delimiter);
-      m_buffer.append(format(properties.getScheduleFrom()));
+      m_buffer.append(DatatypeConverter.printScheduleFrom(properties.getScheduleFrom()));
       m_buffer.append(m_delimiter);
       m_buffer.append(format(formatDateTime(properties.getCurrentDate())));
       m_buffer.append(m_delimiter);
@@ -382,13 +383,8 @@ public final class MPXWriter extends AbstractProjectWriter
 
       for (DayOfWeek day : DayOfWeekHelper.ORDERED_DAYS)
       {
-         DayType type = record.getCalendarDayType(day);
-         if (type == null)
-         {
-            type = DayType.DEFAULT;
-         }
          m_buffer.append(m_delimiter);
-         m_buffer.append(type.getValue());
+         m_buffer.append(DatatypeConverter.printDayType(record.getCalendarDayType(day)));
       }
 
       m_buffer.append(MPXConstants.EOL);
@@ -1243,7 +1239,7 @@ public final class MPXWriter extends AbstractProjectWriter
     */
    private String formatAccrueType(AccrueType type)
    {
-      return (type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.getValue() - 1]);
+      return type == null ? null : LocaleData.getStringArray(m_locale, LocaleData.ACCRUE_TYPES)[type.ordinal()];
    }
 
    /**
@@ -1279,7 +1275,7 @@ public final class MPXWriter extends AbstractProjectWriter
          }
       }
 
-      return LocaleData.getStringArray(m_locale, LocaleData.CONSTRAINT_TYPES)[type.getValue()];
+      return LocaleData.getStringArray(m_locale, LocaleData.CONSTRAINT_TYPES)[type.ordinal()];
    }
 
    /**
@@ -1410,7 +1406,7 @@ public final class MPXWriter extends AbstractProjectWriter
          if ((durationValue != 0) || (type != RelationType.FINISH_START))
          {
             String[] typeNames = LocaleData.getStringArray(m_locale, LocaleData.RELATION_TYPES);
-            sb.append(typeNames[type.getValue()]);
+            sb.append(typeNames[type.ordinal()]);
          }
 
          if (durationValue != 0)
@@ -1550,6 +1546,41 @@ public final class MPXWriter extends AbstractProjectWriter
       }
 
       return (value);
+   }
+
+   /**
+    * Return a string representation of a FileVersion instance.
+    *
+    * @param value string representation
+    * @return FileVersion instance
+    */
+   private String getFileVersion(FileVersion value)
+   {
+      String result;
+
+      switch (value)
+      {
+         case VERSION_1_0:
+         {
+            result = "1.0";
+            break;
+         }
+
+         case VERSION_3_0:
+         {
+            result = "3.0";
+            break;
+         }
+
+         case VERSION_4_0:
+         default:
+         {
+            result = "4.0";
+            break;
+         }
+      }
+
+      return result;
    }
 
    /**

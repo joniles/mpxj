@@ -1564,7 +1564,7 @@ public final class MPXReader extends AbstractProjectStreamReader
    static void populateFileCreationRecord(Record record, ProjectProperties properties)
    {
       properties.setMpxProgramName(record.getString(0));
-      properties.setMpxFileVersion(FileVersion.getInstance(record.getString(1)));
+      properties.setMpxFileVersion(getFileVersion(record.getString(1)));
       properties.setMpxCodePage(record.getCodePage(2));
    }
 
@@ -1621,6 +1621,37 @@ public final class MPXReader extends AbstractProjectStreamReader
    public boolean getIgnoreTextModels()
    {
       return (m_ignoreTextModels);
+   }
+
+   /**
+    * Retrieve a FileVersion instance based on a string representation.
+    *
+    * @param value string representation of the file version
+    * @return FileVersion instance
+    */
+   private static FileVersion getFileVersion(String value)
+   {
+      FileVersion result = FileVersion.VERSION_4_0;
+
+      if (value != null)
+      {
+         if (!value.startsWith("4"))
+         {
+            if (value.startsWith("3"))
+            {
+               result = FileVersion.VERSION_3_0;
+            }
+            else
+            {
+               if (value.startsWith("1"))
+               {
+                  result = FileVersion.VERSION_1_0;
+               }
+            }
+         }
+      }
+
+      return result;
    }
 
    private Locale m_locale = Locale.ENGLISH;
