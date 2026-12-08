@@ -52,7 +52,6 @@ import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
 import org.mpxj.Relation;
-import org.mpxj.RelationType;
 import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.ResourceField;
@@ -1468,7 +1467,7 @@ abstract class MPD9AbstractReader
       {
          Relation relation = successorTask.addPredecessor(new Relation.Builder()
             .predecessorTask(predecessorTask)
-            .type(RelationType.getInstance(row.getInt("LINK_TYPE")))
+            .type(DatatypeConverter.readRelationType(row.getInt("LINK_TYPE")))
             .lag(MPDUtility.getDuration(row.getDouble("LINK_LAG").doubleValue(), MPDUtility.getDurationTimeUnits(row.getInt("LINK_LAG_FMT"))))
             .uniqueID(row.getInteger("LINK_UID")));
          m_eventManager.fireRelationReadEvent(relation);

@@ -1939,7 +1939,7 @@ public final class MSPDIWriter extends AbstractProjectWriter
 
       link.setPredecessorUID(NumberHelper.getBigInteger(m_taskMapper.getUniqueID(predecessor)));
       link.setCrossProject(Boolean.valueOf(predecessor.getExternalTask()));
-      link.setType(BigInteger.valueOf(type.getValue()));
+      link.setType(BigInteger.valueOf(type.ordinal()));
       if (lag != null && lag.getDuration() != 0)
       {
          double linkLag = lag.getDuration();

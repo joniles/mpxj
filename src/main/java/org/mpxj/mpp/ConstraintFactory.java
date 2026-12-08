@@ -10,7 +10,6 @@ import org.mpxj.EventManager;
 import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Relation;
-import org.mpxj.RelationType;
 import org.mpxj.Task;
 import org.mpxj.common.ByteArrayHelper;
 import org.mpxj.common.NumberHelper;
@@ -114,7 +113,7 @@ class ConstraintFactory
             {
                Relation relation = task2.addPredecessor(new Relation.Builder()
                   .predecessorTask(task1)
-                  .type(RelationType.getInstance(ByteArrayHelper.getShort(data, 12)))
+                  .type(DatatypeConverter.readRelationType(ByteArrayHelper.getShort(data, 12)))
                   .lag(MPPUtility.getAdjustedDuration(properties, ByteArrayHelper.getInt(data, durationOffset), MPPUtility.getDurationTimeUnits(ByteArrayHelper.getShort(data, durationUnitsOffset))))
                   .uniqueID(Integer.valueOf(ByteArrayHelper.getInt(data, 0))));
                eventManager.fireRelationReadEvent(relation);

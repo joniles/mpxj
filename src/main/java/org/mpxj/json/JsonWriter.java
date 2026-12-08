@@ -1811,7 +1811,7 @@ public final class JsonWriter extends AbstractProjectWriter
             {
                writeTimeUnitsField("lag_units", relation.getLag().getUnits());
             }
-            writeOptionalStringField("type", relation.getType());
+            writeOptionalStringField("type", RELATION_TYPES[relation.getType().ordinal()]);
             writeOptionalStringField("notes", relation.getNotes());
             writeBooleanField("driving", Boolean.valueOf(relation.getDriving()));
             m_writer.writeEndObject();
@@ -2321,6 +2321,8 @@ public final class JsonWriter extends AbstractProjectWriter
       ELAPSED_TIME_UNIT_MAP.put(TimeUnit.WEEKS, TimeUnit.ELAPSED_WEEKS);
       ELAPSED_TIME_UNIT_MAP.put(TimeUnit.MONTHS, TimeUnit.ELAPSED_MONTHS);
    }
+
+   private static final String[] RELATION_TYPES = new String[] {"FF", "FS", "SF", "SS"};
 
    private static final Set<FieldType> IGNORED_FIELDS = new HashSet<>(Arrays.asList(AssignmentField.ASSIGNMENT_TASK_GUID, AssignmentField.ASSIGNMENT_RESOURCE_GUID, ResourceField.CALENDAR_GUID, ResourceField.STANDARD_RATE_UNITS, ResourceField.OVERTIME_RATE_UNITS));
    private static final Set<FieldType> MANDATORY_FIELDS = new HashSet<>(Arrays.asList(TaskField.UNIQUE_ID, TaskField.PARENT_TASK_UNIQUE_ID, ProjectField.DEFAULT_CALENDAR_UNIQUE_ID));

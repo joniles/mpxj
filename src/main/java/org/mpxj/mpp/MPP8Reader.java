@@ -52,7 +52,6 @@ import org.mpxj.ProjectFile;
 import org.mpxj.ProjectProperties;
 import org.mpxj.Rate;
 import org.mpxj.Relation;
-import org.mpxj.RelationType;
 import org.mpxj.Resource;
 import org.mpxj.ResourceAssignment;
 import org.mpxj.RtfNotes;
@@ -805,7 +804,7 @@ final class MPP8Reader implements MPPVariantReader
                   {
                      Relation relation = task2.addPredecessor(new Relation.Builder()
                         .predecessorTask(task1)
-                        .type(RelationType.getInstance(ByteArrayHelper.getShort(data, 20)))
+                        .type(DatatypeConverter.readRelationType(ByteArrayHelper.getShort(data, 20)))
                         .lag(MPPUtility.getDuration(ByteArrayHelper.getInt(data, 24), MPPUtility.getDurationTimeUnits(ByteArrayHelper.getShort(data, 22))))
                         .uniqueID(Integer.valueOf(ByteArrayHelper.getInt(data, 0))));
                      m_eventManager.fireRelationReadEvent(relation);

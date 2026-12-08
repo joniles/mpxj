@@ -8,6 +8,7 @@ import org.mpxj.BookingType;
 import org.mpxj.ConstraintType;
 import org.mpxj.DayType;
 import org.mpxj.EarnedValueMethod;
+import org.mpxj.RelationType;
 import org.mpxj.ResourceRequestType;
 import org.mpxj.ScheduleFrom;
 import org.mpxj.TaskMode;
@@ -400,7 +401,22 @@ public final class DatatypeConverter
       }
       return ResourceRequestType.values()[type];
    }
-   
+
+   /**
+    * Retrieve an instance of the enum based on its int value.
+    *
+    * @param type int type
+    * @return enum instance
+    */
+   public static RelationType readRelationType(int type)
+   {
+      if (type < 0 || type >= RelationType.values().length)
+      {
+         return RelationType.FINISH_START;
+      }
+      return RelationType.values()[type];
+   }
+
    private static final GanttBarMiddleShape[] GANTT_BAR_MIDDLE_SHAPES = new GanttBarMiddleShape[]
       {
          GanttBarMiddleShape.NONE,

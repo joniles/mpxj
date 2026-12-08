@@ -63,6 +63,7 @@ import org.mpxj.TaskField;
 import org.mpxj.TimeUnit;
 import org.mpxj.UserDefinedField;
 import org.mpxj.common.FieldTypeHelper;
+import org.mpxj.mpp.DatatypeConverter;
 
 /**
  * Access schedule data in Microsoft Project Server / Project Web App (PWA) / Project Online.
@@ -575,7 +576,7 @@ public class PwaReader
          return;
       }
 
-      RelationType type = RelationType.getInstance(data.getInt("DependencyType"));
+      RelationType type = DatatypeConverter.readRelationType(data.getInt("DependencyType"));
       double lag = data.getInt("LinkLag") / 600.0;
 
       successor.addPredecessor(new Relation.Builder()

@@ -1406,7 +1406,7 @@ public final class MPXWriter extends AbstractProjectWriter
          if ((durationValue != 0) || (type != RelationType.FINISH_START))
          {
             String[] typeNames = LocaleData.getStringArray(m_locale, LocaleData.RELATION_TYPES);
-            sb.append(typeNames[type.getValue()]);
+            sb.append(typeNames[type.ordinal()]);
          }
 
          if (durationValue != 0)
