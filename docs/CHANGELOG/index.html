@@ -330,6 +330,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#16120-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16.12.0 (2026-12-08)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#16110-2026-11-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5591,6 +5602,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#16120-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        16.12.0 (2026-12-08)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#16110-2026-11-01" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8856,6 +8878,27 @@
 <h2 id="note">NOTE</h2>
 <p>From version 14.0.0 onwards the <code>net.sf.mpxj</code>, <code>net.sf.mpxj-for-csharp</code> and <code>net.sf.mpxj-for-vb</code> packages are
 no longer distributed. Please use the <code>MPXJ.Net</code> package instead.</p>
+<h2 id="16120-2026-12-08">16.12.0 (2026-12-08)</h2>
+<ul>
+<li>Improve performance when determining the set of populated fields for an entity. (Contributed by Petr Janeček)</li>
+<li>If possible use a FileChannel when reading MPP files to improve performance. (Contributed by Petr Janeček)</li>
+<li>Improve performance when writing PMXML files. (Contributed by Petr Janeček)</li>
+<li>Buffer JAXB output for improved performance when writing XML file formats. (Contributed by Petr Janeček)</li>
+<li>Avoid interning attribute names twice when reading XML file formats via JAXB. (Contributed by Petr Janeček)</li>
+<li>Reduce potential memory consumption by clearing object references in thread locals after reading or writing MSPDI files. (Contributed by Petr Janeček)</li>
+<li>Unwrap underlying XML parser exceptions encountered when reading XML file formats via JAXB. (Contributed by Petr Janeček)</li>
+<li>Declare JPype as a dependency of the Python package. (Contributed by Brian Wing)</li>
+<li>Improve accuracy of Boolean task attributes when reading certain MPP files. (Contributed by lowee-c and Varmend)</li>
+<li>Fix incorrect zero duration constants for percent and years duration types. (Contributed by Varmend).</li>
+<li>Fix a rounding issue converting lag values days when writing SDEF files.</li>
+<li>Improve identification of valid resource assignments when reading MPP files.</li>
+<li>Improve handling of timephased data representing completed work in non working hours when reading MPP files.</li>
+<li>Ensure duration of ALAP tasks is not set to <code>null</code> when scheduling with <code>PrimaveraScheduler</code>.</li>
+<li>Improve handling of note text with non-standard line-end characters when writing to an XER file.</li>
+<li>Add support for the "Recalculate Actual Units and Cost when Duration % Complete Changes" project attribute when reading and writing P6 schedules.</li>
+<li>Appropriately update resource assignment actual and remaining work when scheduling with <code>PrimaveraScheduler</code>.</li>
+<li>Correct the values applied as resource assignment Planned Start and Planned Finish dates when scheduling a project with <code>PrimaveraScheduler</code>.</li>
+</ul>
 <h2 id="16110-2026-11-01">16.11.0 (2026-11-01)</h2>
 <ul>
 <li>Improve memory efficiency of entity attribute storage (Contributed by Petr Janeček)</li>
