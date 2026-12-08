@@ -5,6 +5,26 @@ From version 14.0.0 onwards the `net.sf.mpxj`, `net.sf.mpxj-for-csharp` and `net
 no longer distributed. Please use the `MPXJ.Net` package instead.
 
 
+## 16.12.0 (2026-12-08)
+* Improve performance when determining the set of populated fields for an entity. (Contributed by Petr Janeček)
+* If possible use a FileChannel when reading MPP files to improve performance. (Contributed by Petr Janeček)
+* Improve performance when writing PMXML files. (Contributed by Petr Janeček)
+* Buffer JAXB output for improved performance when writing XML file formats. (Contributed by Petr Janeček)
+* Avoid interning attribute names twice when reading XML file formats via JAXB. (Contributed by Petr Janeček)
+* Reduce potential memory consumption by clearing object references in thread locals after reading or writing MSPDI files. (Contributed by Petr Janeček)
+* Unwrap underlying XML parser exceptions encountered when reading XML file formats via JAXB. (Contributed by Petr Janeček)
+* Declare JPype as a dependency of the Python package. (Contributed by Brian Wing)
+* Improve accuracy of Boolean task attributes when reading certain MPP files. (Contributed by lowee-c and Varmend)
+* Fix incorrect zero duration constants for percent and years duration types. (Contributed by Varmend).
+* Fix a rounding issue converting lag values days when writing SDEF files.
+* Improve identification of valid resource assignments when reading MPP files.
+* Improve handling of timephased data representing completed work in non working hours when reading MPP files.
+* Ensure duration of ALAP tasks is not set to `null` when scheduling with `PrimaveraScheduler`.
+* Improve handling of note text with non-standard line-end characters when writing to an XER file.
+* Add support for the "Recalculate Actual Units and Cost when Duration % Complete Changes" project attribute when reading and writing P6 schedules.
+* Appropriately update resource assignment actual and remaining work when scheduling with `PrimaveraScheduler`.
+* Correct the values applied as resource assignment Planned Start and Planned Finish dates when scheduling a project with `PrimaveraScheduler`.
+
 ## 16.11.0 (2026-11-01)
 * Improve memory efficiency of entity attribute storage (Contributed by Petr Janeček)
 * Ensure XML files containing large numbers of predefined entities will continue to parse successfully with Java 24. (Contributed by Petr Janeček)

@@ -1075,6 +1075,13 @@ module MPXJ
       attribute_values['project_website_url']
     end
 
+    # Retrieve the Recalculate Actual Units and Cost when Duration % Complete Changes value
+    #
+    # @return Recalculate Actual Units and Cost when Duration % Complete Changes value
+    def recalculate_actual_units_and_cost_when_duration_percent_complete_changes
+      get_boolean_value(attribute_values['recalculate_actual_units_and_cost_when_duration_percent_complete_changes'])
+    end
+
     # Retrieve the Relationship Lag Calendar value
     #
     # @return Relationship Lag Calendar value
@@ -1432,6 +1439,7 @@ module MPXJ
       'project_is_baseline' => :boolean,
       'project_title' => :string,
       'project_website_url' => :string,
+      'recalculate_actual_units_and_cost_when_duration_percent_complete_changes' => :boolean,
       'relationship_lag_calendar' => :relationship_lag_calendar,
       'remove_file_properties' => :boolean,
       'resource_pool_file' => :string,
