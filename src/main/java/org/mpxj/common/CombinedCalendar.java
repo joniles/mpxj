@@ -89,16 +89,6 @@ public class CombinedCalendar extends ProjectCalendar
     */
    private ProjectCalendarHours getIntersection(ProjectCalendarHours hours1, ProjectCalendarHours hours2)
    {
-      if (hours1 == null)
-      {
-         hours1 = EMPTY_DATE_RANGES;
-      }
-
-      if (hours2 == null)
-      {
-         hours2 = EMPTY_DATE_RANGES;
-      }
-
       return intersect(hours1, hours2, new ProjectCalendarHours());
    }
 
