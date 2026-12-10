@@ -649,6 +649,18 @@ public class PrimaveraScheduler implements Scheduler
          }
       }
 
+      // An activity suspended at the data date carries out its remaining work from its resume date
+      if (hasPendingResume(task) && hasRemainingDuration(task))
+      {
+         LocalDateTime resumeStart = getNextWorkStart(task, task.getResume());
+         if (resumeStart.isAfter(earlyStart))
+         {
+            drivingRelations = Collections.emptyList();
+            earlyStart = resumeStart;
+            earlyFinish = getDateFromStartAndRemainingDuration(task, earlyStart);
+         }
+      }
+
       if (task.getExternalEarlyStart() != null && task.getExternalEarlyStart().isAfter(earlyStart))
       {
          earlyStart = task.getExternalEarlyStart();
@@ -791,6 +803,12 @@ public class PrimaveraScheduler implements Scheduler
       if (task.getRemainingDuration().getDuration() == 0.0)
       {
          return actualDuration;
+      }
+
+      // The span from actual start to early finish includes the suspension, which is not part of the duration
+      if (hasPendingResume(task))
+      {
+         return Duration.add(actualDuration, task.getRemainingDuration(), task.getEffectiveCalendar());
       }
 
       return task.getEffectiveCalendar().getWork(task.getActualStart(), task.getEarlyFinish(), TimeUnit.HOURS);
@@ -4359,6 +4377,18 @@ public class PrimaveraScheduler implements Scheduler
       }
 
       return getResourceAssignmentStream(task).map(r -> r.getEffectiveCalendar().getNextWorkStart(date)).min(Comparator.naturalOrder()).orElse(null);
+   }
+
+   /**
+    * Determine if an in-progress activity is suspended at the data date with a resume date still to come.
+    * Matches updateDurationsAndPercentComplete, which treats work as resumed only once the data date is after the resume date.
+    *
+    * @param task target task
+    * @return true if the activity's remaining work waits for its resume date
+    */
+   private boolean hasPendingResume(Task task)
+   {
+      return task.getActualStart() != null && task.getActualFinish() == null && task.getSuspendDate() != null && task.getResume() != null && !task.getSuspendDate().isAfter(m_dataDate) && !m_dataDate.isAfter(task.getResume());
    }
 
    private boolean hasRemainingDuration(Task task)
