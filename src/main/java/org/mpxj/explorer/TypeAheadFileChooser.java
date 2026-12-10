@@ -115,7 +115,7 @@ class TypeAheadFileChooser extends JFileChooser
 
       @Override public void keyTyped(KeyEvent e)
       {
-         char c = e.getKeyChar();
+         char c = Character.toLowerCase(e.getKeyChar());
          if (Character.isISOControl(c) || (e.getModifiersEx() & (InputEvent.CTRL_DOWN_MASK | InputEvent.META_DOWN_MASK | InputEvent.ALT_DOWN_MASK)) != 0)
          {
             return;
@@ -141,7 +141,7 @@ class TypeAheadFileChooser extends JFileChooser
             m_prefix.setLength(0);
          }
 
-         m_prefix.append(Character.toLowerCase(c));
+         m_prefix.append(c);
          String prefix = m_prefix.toString();
 
          int selectedRow = m_table.getSelectedRow();
