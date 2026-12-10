@@ -26,11 +26,14 @@ package org.mpxj.common;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.HashMap;
+import java.util.Map;
 
 import org.mpxj.LocalTimeRange;
 import org.mpxj.ProjectCalendar;
 import org.mpxj.ProjectCalendarException;
 import org.mpxj.ProjectCalendarHours;
+import org.mpxj.TemporaryCalendar;
 
 /**
  * A calendar which represents the intersection of working time between
@@ -49,6 +52,7 @@ public class CombinedCalendar extends ProjectCalendar
       super(calendar1.getProjectContext(), true);
       m_calendar1 = calendar1;
       m_calendar2 = calendar2;
+      m_exceptionCalendar = new TemporaryCalendar(calendar1.getProjectContext());
    }
 
    @Override public ProjectCalendarException getException(LocalDate date)
@@ -99,45 +103,25 @@ public class CombinedCalendar extends ProjectCalendar
    }
 
    /**
-    * Return the intersection between two calendar exceptions.
+    * Return the intersection between two calendar exceptions. Where only one calendar
+    * has an exception, it is intersected with the other calendar's hours for the date.
     *
-    * @param hours1 calendar1 exception
-    * @param hours2 caendar2 exception
+    * @param date target date
+    * @param exception1 calendar1 exception
+    * @param exception2 calendar2 exception
     * @return exceptions intersection
     */
-   private ProjectCalendarException getIntersection(LocalDate date, ProjectCalendarException hours1, ProjectCalendarException hours2)
+   private ProjectCalendarException getIntersection(LocalDate date, ProjectCalendarException exception1, ProjectCalendarException exception2)
    {
       // Neither calendar has an exception
-      if (hours1 == null && hours2 == null)
+      if (exception1 == null && exception2 == null)
       {
          return null;
       }
 
-      // Only calendar 1 has an exception
-      if (hours1 != null && hours2 == null)
-      {
-         return hours1;
-      }
-
-      // Only calendar 2 has an exception
-      if (hours1 == null && hours2 != null)
-      {
-         return hours2;
-      }
-
-      // If either calendar has a non-working day exception, the day is non-working.
-      if (hours1.isEmpty())
-      {
-         return hours1;
-      }
-
-      if (hours2.isEmpty())
-      {
-         return hours1;
-      }
-
-      // We have two sets of working time exceptions, return the intersection
-      return intersect(hours1, hours2, addCalendarException(date));
+      // Results are held by a separate calendar so lookups don't add exceptions to this one.
+      // shortcut: cached per date, assumes the source calendars don't change while this instance is in use
+      return m_intersections.computeIfAbsent(date, d -> intersect(exception1 == null ? m_calendar1.getHours(d) : exception1, exception2 == null ? m_calendar2.getHours(d) : exception2, m_exceptionCalendar.addCalendarException(d)));
    }
 
    /**
@@ -149,8 +133,13 @@ public class CombinedCalendar extends ProjectCalendar
     * @return container populated with the result
     * @param <T> hours contsianer type
     */
-   private <T extends ProjectCalendarHours> T intersect(T hours1, T hours2, T result)
+   private <T extends ProjectCalendarHours> T intersect(ProjectCalendarHours hours1, ProjectCalendarHours hours2, T result)
    {
+      if (hours1 == null || hours2 == null)
+      {
+         return result;
+      }
+
       for (LocalTimeRange range1 : hours1)
       {
          LocalTime range1Start = range1.getStart();
@@ -199,4 +188,6 @@ public class CombinedCalendar extends ProjectCalendar
 
    private final ProjectCalendar m_calendar1;
    private final ProjectCalendar m_calendar2;
+   private final ProjectCalendar m_exceptionCalendar;
+   private final Map<LocalDate, ProjectCalendarException> m_intersections = new HashMap<>();
 }

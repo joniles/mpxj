@@ -856,7 +856,9 @@ final class MPP14Reader implements MPPVariantReader
     */
    private boolean isZeroLengthDuplicate(FixedMeta meta, FixedData data, int index)
    {
-      return data.getByteArrayValue(index - 1) == null && ByteArrayHelper.getInt(meta.getByteArrayValue(index - 1), 4) == ByteArrayHelper.getInt(meta.getByteArrayValue(index), 4);
+      byte[] previousMeta = meta.getByteArrayValue(index - 1);
+      byte[] currentMeta = meta.getByteArrayValue(index);
+      return previousMeta != null && currentMeta != null && data.getByteArrayValue(index - 1) == null && ByteArrayHelper.getInt(previousMeta, 4) == ByteArrayHelper.getInt(currentMeta, 4);
    }
 
    /**

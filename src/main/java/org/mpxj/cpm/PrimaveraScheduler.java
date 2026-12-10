@@ -28,10 +28,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -65,7 +65,7 @@ public class PrimaveraScheduler implements Scheduler
       m_dataDate = file.getProjectProperties().getStatusDate();
       m_dateCalculator = new PrimaveraDateCalculator(m_file, () -> m_dataDate);
       m_useExpectedFinish = file.getProjectProperties().getUseExpectedFinishDates();
-      m_remainingDurationUpdated = new HashSet<>();
+      m_originalRemainingDuration = new HashMap<>();
 
       m_projectStartDate = startDate;
 
@@ -182,7 +182,7 @@ public class PrimaveraScheduler implements Scheduler
 
       // Only update actuals if Recalculate Actual Units And Cost When Duration Percent Complete Changes
       // is set, and the parent activity's remaining duration has changed.
-      if (m_remainingDurationUpdated.contains(assignment.getTaskUniqueID()) && m_file.getProjectProperties().getRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges())
+      if (remainingDurationChanged(activity) && m_file.getProjectProperties().getRecalculateActualUnitsAndCostWhenDurationPercentCompleteChanges())
       {
          updateDatesAndActuals(assignment);
       }
@@ -336,21 +336,25 @@ public class PrimaveraScheduler implements Scheduler
       double plannedUnits = plannedWork.convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
       double actualUnits = (durationPercentComplete * plannedUnits) / 100.0;
       double remainingUnits = plannedUnits - actualUnits;
-      Duration actualWork = Duration.getInstance((actualUnits * 100.0) / remainingUnitsPerTime, TimeUnit.HOURS);
-      Duration remainingWork = Duration.getInstance((remainingUnits * 100.0) / remainingUnitsPerTime, TimeUnit.HOURS);
+      Duration actualWork = Duration.getInstance(actualUnits, TimeUnit.HOURS);
+      Duration remainingWork = Duration.getInstance(remainingUnits, TimeUnit.HOURS);
+      Duration remainingDuration = Duration.getInstance((remainingUnits * 100.0) / remainingUnitsPerTime, TimeUnit.HOURS);
 
       LocalDateTime earlyStart = activity.getRemainingEarlyStart();
 
-      Duration lag = assignment.getDelay();
-      Duration remainingLag = assignment.getRemainingDelay();
-      if (lag != null && lag.getDuration() != 0 && remainingLag != null && remainingLag.getDuration() != 0)
+      if (assignment.getActualStart() == null)
       {
-         earlyStart = governingCalendar.getNextWorkStart(governingCalendar.getDate(earlyStart, remainingLag));
+         Duration lag = assignment.getDelay();
+         Duration remainingLag = assignment.getRemainingDelay();
+         if (lag != null && lag.getDuration() != 0 && remainingLag != null && remainingLag.getDuration() != 0)
+         {
+            earlyStart = governingCalendar.getNextWorkStart(governingCalendar.getDate(earlyStart, remainingLag));
+         }
       }
 
       LocalDateTime lateFinish = activity.getRemainingLateFinish();
-      LocalDateTime earlyFinish = m_dateCalculator.getDate(governingCalendar, earlyStart, remainingWork);
-      LocalDateTime lateStart = m_dateCalculator.getDate(governingCalendar, lateFinish, remainingWork.negate());
+      LocalDateTime earlyFinish = m_dateCalculator.getDate(governingCalendar, earlyStart, remainingDuration);
+      LocalDateTime lateStart = m_dateCalculator.getDate(governingCalendar, lateFinish, remainingDuration.negate());
 
       assignment.setActualWork(actualWork);
       assignment.setRemainingWork(remainingWork);
@@ -4480,23 +4484,44 @@ public class PrimaveraScheduler implements Scheduler
    }
 
    /**
-    * Used to set a task's remaining duration, and record if this has changed.
+    * Used to set a task's remaining duration, recording the value it had before the scheduler first changed it.
     *
     * @param task target task
     * @param newDuration new remaining duration
     */
    private void setRemainingDuration(Task task, Duration newDuration)
    {
-      Duration originalDuration = task.getRemainingDuration();
-      if (newDuration != null)
+      if (!m_originalRemainingDuration.containsKey(task.getUniqueID()))
       {
-         if (originalDuration == null || originalDuration.getDuration() != newDuration.getDuration())
-         {
-            m_remainingDurationUpdated.add(task.getUniqueID());
-         }
+         m_originalRemainingDuration.put(task.getUniqueID(), task.getRemainingDuration());
       }
 
       task.setRemainingDuration(newDuration);
+   }
+
+   /**
+    * Determine if the scheduler has changed a task's remaining duration from the value it was read with.
+    *
+    * @param task target task
+    * @return true if the remaining duration has changed
+    */
+   private boolean remainingDurationChanged(Task task)
+   {
+      if (!m_originalRemainingDuration.containsKey(task.getUniqueID()))
+      {
+         return false;
+      }
+
+      Duration originalDuration = m_originalRemainingDuration.get(task.getUniqueID());
+      Duration currentDuration = task.getRemainingDuration();
+      if (originalDuration == null || currentDuration == null)
+      {
+         return currentDuration != null;
+      }
+
+      double original = originalDuration.convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+      double current = currentDuration.convertUnits(TimeUnit.HOURS, m_file.getProjectProperties()).getDuration();
+      return Math.abs(original - current) > 0.001;
    }
 
    private ProjectFile m_file;
@@ -4506,5 +4531,5 @@ public class PrimaveraScheduler implements Scheduler
    private LocalDateTime m_forwardPassFinishDate;
    private LocalDateTime m_backwardPassFinishDate;
    private boolean m_useExpectedFinish;
-   private Set<Integer> m_remainingDurationUpdated;
+   private Map<Integer, Duration> m_originalRemainingDuration;
 }
