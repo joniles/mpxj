@@ -24,6 +24,8 @@
 package org.mpxj.common;
 
 import java.awt.Color;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Provides helper methods for working with colors.
@@ -94,5 +96,50 @@ public class ColorHelper
          result = new Color(Integer.parseInt(value.substring(1), 16));
       }
       return result;
+   }
+
+   /**
+    * Retrieve a Color instance based on a color name.
+    *
+    * @param value color name
+    * @return Color instance or null
+    */
+   public static Color parseNamedColor(String value)
+   {
+      if (value == null || value.isEmpty())
+      {
+         return null;
+      }
+
+      return NAME_MAP.get(value.toUpperCase());
+   }
+
+   /**
+    * Retrieve a Color instance based on either a hex representation
+    * or fall back on using the supplied value as a color name if the
+    * hex value is not valid.
+    *
+    * @param value hex color value or name
+    * @return Color instance or null
+    */
+   public static Color parseHexOrNamedColor(String value)
+   {
+      try
+      {
+         return parseHexColor(value);
+      }
+
+      catch (NumberFormatException ex)
+      {
+         return parseNamedColor(value);
+      }
+   }
+
+   private static final Map<String, Color> NAME_MAP = new HashMap<>();
+   static
+   {
+      NAME_MAP.put("RED", Color.RED);
+      NAME_MAP.put("GREEN", Color.GREEN);
+      NAME_MAP.put("BLUE", Color.BLUE);
    }
 }

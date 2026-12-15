@@ -524,7 +524,7 @@ abstract class TableContextReader
                .sequenceNumber(row.getInteger("seq_num"))
                .name(row.getString("short_name"))
                .description(row.getString("actv_code_name"))
-               .color(ColorHelper.parseHexColor(row.getString("color")))
+               .color(ColorHelper.parseHexOrNamedColor(row.getString("color")))
                .parentValue(code.getValueByUniqueID(row.getInteger("parent_actv_code_id")))
                .build();
             code.addValue(value);
