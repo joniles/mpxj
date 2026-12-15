@@ -5,6 +5,9 @@ From version 14.0.0 onwards the `net.sf.mpxj`, `net.sf.mpxj-for-csharp` and `net
 no longer distributed. Please use the `MPXJ.Net` package instead.
 
 
+## 16.12.1 (2026-12-15)
+* Activity Code definitions in XER files exported from Oracle Primavera Cloud (OPC) may sometimes contain color names rather than the expected hexadecimal RGB color representation.
+
 ## 16.12.0 (2026-12-08)
 * Improve performance when determining the set of populated fields for an entity. (Contributed by Petr Janeček)
 * If possible use a FileChannel when reading MPP files to improve performance. (Contributed by Petr Janeček)
