@@ -5,7 +5,7 @@
 		<author email="jon@timephased.com">Jon Iles</author>
 	</properties>
 	<body>
-        <release date="Unreleased" version="16.12.2">
+        <release date="2026-12-16" version="16.12.2">
             <action dev="joniles" type="update">When reading MPP files, improve handling of additional working hours used to support timephased actuals.</action>
         </release>
         <release date="2026-12-15" version="16.12.1">

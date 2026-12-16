@@ -5,6 +5,9 @@ From version 14.0.0 onwards the `net.sf.mpxj`, `net.sf.mpxj-for-csharp` and `net
 no longer distributed. Please use the `MPXJ.Net` package instead.
 
 
+## 16.12.2 (2026-12-16)
+* When reading MPP files, improve handling of additional working hours used to support timephased actuals.
+
 ## 16.12.1 (2026-12-15)
 * Activity Code definitions in XER files exported from Oracle Primavera Cloud (OPC) may sometimes contain color names rather than the expected hexadecimal RGB color representation.
 
