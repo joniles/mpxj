@@ -141,7 +141,8 @@ class TimephasedAdditionalHoursHelper
       // There must be working time ranges for this day,
       // so ensure that our target range does not overlap
       // with any of these.
-      LocalDate day = newRange.getStart().toLocalDate();
+      LocalDate startDay = newRange.getStart().toLocalDate();
+      LocalDate endDay = newRange.getEnd().toLocalDate();
       LocalTime start = newRange.getStart().toLocalTime();
       LocalTime end = newRange.getEnd().toLocalTime();
 
@@ -154,7 +155,7 @@ class TimephasedAdditionalHoursHelper
          // The start-end range is before the current working hours range, so we can add it and finish
          if (!end.equals(LocalTime.MIDNIGHT) && !end.isAfter(range.getStart()))
          {
-            list.add(new LocalDateTimeRange(LocalDateTime.of(day, start), LocalDateTime.of(day, end)));
+            list.add(new LocalDateTimeRange(LocalDateTime.of(startDay, start), LocalDateTime.of(endDay, end)));
             break;
          }
 
@@ -165,7 +166,7 @@ class TimephasedAdditionalHoursHelper
             if (index == hours.size())
             {
                // start-end range is after the last working hours range, so we can add it and finish
-               list.add(new LocalDateTimeRange(LocalDateTime.of(day, start), LocalDateTime.of(day, end)));
+               list.add(new LocalDateTimeRange(LocalDateTime.of(startDay, start), LocalDateTime.of(endDay, end)));
                break;
             }
             continue;
@@ -180,7 +181,7 @@ class TimephasedAdditionalHoursHelper
          // The start-end range overlaps the start of a working hours range, add a new range and update start.
          if (start.isBefore(range.getStart()) && (end.equals(LocalTime.MIDNIGHT) || end.isAfter(range.getStart())))
          {
-            list.add(new LocalDateTimeRange(LocalDateTime.of(day, start), LocalDateTime.of(day, range.getStart())));
+            list.add(new LocalDateTimeRange(LocalDateTime.of(startDay, start), LocalDateTime.of(startDay, range.getStart())));
             start = range.getStart();
             continue;
          }
@@ -195,7 +196,7 @@ class TimephasedAdditionalHoursHelper
             if (index == hours.size())
             {
                // start-end range is after the last working hours range, so we can add it and finish
-               list.add(new LocalDateTimeRange(LocalDateTime.of(day, start), LocalDateTime.of(day, end)));
+               list.add(new LocalDateTimeRange(LocalDateTime.of(startDay, start), LocalDateTime.of(endDay, end)));
                break;
             }
             continue;

@@ -303,7 +303,7 @@ public class TimephasedAdditionalHoursHelperTest
       range = new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(16, 0)), LocalDateTime.of(rangeDate.plusDays(1), LocalTime.of(0, 0)));
       TimephasedAdditionalHoursHelper.populateAdditionalWorkingHours(originalHours, list, range);
       assertEquals(1, list.size());
-      assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(17, 0)), LocalDateTime.of(rangeDate, LocalTime.of(0, 0))), list.get(0));
+      assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(17, 0)), LocalDateTime.of(rangeDate.plusDays(1), LocalTime.of(0, 0))), list.get(0));
       list.clear();
 
       // Range starts and ends within two consecutive working ranges
@@ -333,7 +333,7 @@ public class TimephasedAdditionalHoursHelperTest
       assertEquals(3, list.size());
       assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(0, 0)), LocalDateTime.of(rangeDate, LocalTime.of(9, 0))), list.get(0));
       assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(12, 0)), LocalDateTime.of(rangeDate, LocalTime.of(13, 0))), list.get(1));
-      assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(17, 0)), LocalDateTime.of(rangeDate, LocalTime.of(0, 0))), list.get(2));
+      assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(17, 0)), LocalDateTime.of(rangeDate.plusDays(1), LocalTime.of(0, 0))), list.get(2));
       list.clear();
 
       // Range is entirely before the first working range
@@ -348,6 +348,12 @@ public class TimephasedAdditionalHoursHelperTest
       TimephasedAdditionalHoursHelper.populateAdditionalWorkingHours(originalHours, list, range);
       assertEquals(1, list.size());
       assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(19, 0)), LocalDateTime.of(rangeDate, LocalTime.of(20, 0))), list.get(0));
+      list.clear();
+
+      range = new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(19, 0)), LocalDateTime.of(rangeDate.plusDays(1), LocalTime.MIDNIGHT));
+      TimephasedAdditionalHoursHelper.populateAdditionalWorkingHours(originalHours, list, range);
+      assertEquals(1, list.size());
+      assertEquals(new LocalDateTimeRange(LocalDateTime.of(rangeDate, LocalTime.of(19, 0)), LocalDateTime.of(rangeDate.plusDays(1), LocalTime.MIDNIGHT)), list.get(0));
       list.clear();
 
       // Original hours starts at midnight
