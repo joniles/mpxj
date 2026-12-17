@@ -42,6 +42,7 @@ like to be featured in this list.
 * Gantter [gantter.com](http://gantter.com)
 * GanttPro [ganttpro.com](http://ganttpro.com/)
 * GanttProject [www.ganttproject.biz](https://www.ganttproject.biz/)
+* GanttScope [www.ganttscope.com](https://www.ganttscope.com/)
 * Ganttzilla [www.ganttzilla.com](http://www.ganttzilla.com)
 * GIS PAM [www.gish.de](http://www.gish.de/gis_icm_en.nsf/(config)/frm_home)
 * GPlanSiS [project.gplansis.com](https://project.gplansis.com/)
