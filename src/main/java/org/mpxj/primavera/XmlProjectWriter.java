@@ -298,7 +298,7 @@ final class XmlProjectWriter extends XmlWriter
       project.setLastBaselineUpdateDate(mpxj.getLastBaselineUpdateDate());
       project.setLastScheduleDate(mpxj.getLastScheduledDate());
       project.setWebSiteURL(mpxj.getProjectWebsiteUrl());
-
+      project.setWBSObjectId(parent.getUniqueIdObjectSequence(Task.class).getNext());
       writeScheduleOptions(project.getScheduleOptions());
 
       writeWbsNote(null, mpxj.getNotesObject());
@@ -805,6 +805,7 @@ final class XmlProjectWriter extends XmlWriter
 
       List<Step> steps = new ArrayList<>(items);
       steps.sort((i1, i2) -> NumberHelper.compare(i1.getSequenceNumber(), i2.getSequenceNumber()));
+      Integer projectObjectID = task.getParentFile().getProjectProperties().getUniqueID();
 
       for (Step step : steps)
       {
@@ -815,6 +816,7 @@ final class XmlProjectWriter extends XmlWriter
          activityStep.setName(step.getName());
          activityStep.setObjectId(step.getUniqueID());
          activityStep.setPercentComplete(Double.valueOf(NumberHelper.getDouble(step.getPercentComplete()) / 100.0));
+         activityStep.setProjectObjectId(projectObjectID);
          activityStep.setIsCompleted(Boolean.valueOf(step.getComplete()));
          activityStep.setSequenceNumber(step.getSequenceNumber());
          activityStep.setWeight(step.getWeight());
