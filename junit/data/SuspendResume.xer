@@ -1,0 +1,18 @@
+ERMHDR	19.12	2026-03-04	Project	synthetic	Synthetic Test	dbxDatabaseNoName	Project Management	USD
+%T	PROJECT
+%F	proj_id	proj_short_name	clndr_id	last_recalc_date	plan_start_date	export_flag
+%R	100	SYN-937	10	2026-03-04 08:00	2026-03-02 08:00	Y
+%T	CALENDAR
+%F	clndr_id	default_flag	clndr_name	proj_id	clndr_type	day_hr_cnt	week_hr_cnt	clndr_data
+%R	10	Y	Five day week		CA_Base	8	40	(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||3()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||4()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||5()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||6()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||7()())))(0||Exceptions()()))
+%T	PROJWBS
+%F	wbs_id	proj_id	seq_num	proj_node_flag	wbs_short_name	wbs_name	parent_wbs_id
+%R	200	100	0	Y	SYN-937	Synthetic suspend resume	
+%T	TASK
+%F	task_id	proj_id	wbs_id	clndr_id	complete_pct_type	task_type	duration_type	status_code	task_code	task_name	remain_drtn_hr_cnt	target_drtn_hr_cnt	act_start_date	act_end_date	target_start_date	target_end_date	early_start_date	early_end_date	restart_date	reend_date	suspend_date	resume_date
+%R	300	100	200	10	CP_Drtn	TT_Task	DT_FixedDUR2	TK_Active	A1000	Activity alpha	24	40	2026-03-02 08:00		2026-03-02 08:00	2026-03-06 17:00	2026-03-04 08:00	2026-03-06 17:00	2026-03-04 08:00	2026-03-06 17:00	2026-03-03 17:00	2026-03-09 08:00
+%R	301	100	200	10	CP_Drtn	TT_Task	DT_FixedDUR2	TK_NotStart	A1010	Activity beta	16	16			2026-03-09 08:00	2026-03-10 17:00	2026-03-09 08:00	2026-03-10 17:00	2026-03-09 08:00	2026-03-10 17:00		
+%T	TASKPRED
+%F	task_pred_id	task_id	pred_task_id	proj_id	pred_proj_id	pred_type	lag_hr_cnt
+%R	400	301	300	100	100	PR_FS	0
+%E

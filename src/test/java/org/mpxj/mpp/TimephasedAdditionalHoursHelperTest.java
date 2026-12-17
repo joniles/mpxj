@@ -114,6 +114,11 @@ public class TimephasedAdditionalHoursHelperTest
 
       assertEquals(LocalDateTime.of(2026, 11, 10, 0, 0), ranges.get(2).getStart());
       assertEquals(end, ranges.get(2).getEnd());
+
+      // Zero-length range at midnight: previously looped forever
+      start = LocalDateTime.of(2026, 11, 8, 0, 0);
+      ranges = TimephasedAdditionalHoursHelper.splitIntoDayRanges(start, start);
+      assertTrue(ranges.isEmpty());
    }
 
    /**

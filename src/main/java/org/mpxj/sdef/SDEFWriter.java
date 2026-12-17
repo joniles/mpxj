@@ -389,7 +389,7 @@ public final class SDEFWriter extends AbstractProjectWriter
                dd = dd.convertUnits(TimeUnit.DAYS, m_projectFile.getProjectProperties());
             }
 
-            m_buffer.append(SDEFmethods.rset(String.valueOf(Math.round(dd.getDuration())), 4)); // task duration in days required by USACE
+            m_buffer.append(SDEFmethods.rset(String.valueOf((long) Math.signum(dd.getDuration()) * Math.round(Math.abs(dd.getDuration()))), 4)); // task duration in days required by USACE
             m_buffer.append("\n");
             m_writer.write(m_buffer.toString());
          }

@@ -95,6 +95,12 @@ class TimephasedAdditionalHoursHelper
    {
       List<LocalDateTimeRange> result = new ArrayList<>();
 
+      // Ignore missing timestamps and empty or reversed ranges, which would never reach the end below
+      if (start == null || end == null || !end.isAfter(start))
+      {
+         return result;
+      }
+
       LocalDateTime currentStart = start;
       while (!LocalDateTimeHelper.isSameDay(currentStart, end))
       {

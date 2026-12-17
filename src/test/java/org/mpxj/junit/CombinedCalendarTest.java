@@ -38,6 +38,9 @@ import org.mpxj.TimeUnit;
 import org.mpxj.common.CombinedCalendar;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class CombinedCalendarTest
 {
@@ -92,5 +95,45 @@ public class CombinedCalendarTest
 
       work = combined.getWork(exceptionDate, TimeUnit.HOURS);
       assertEquals(3.0, work.getDuration(), 0.0);
+   }
+
+   /**
+    * Test exceptions retrieved from a CombinedCalendar.
+    */
+   @Test public void testGetException()
+   {
+      ProjectFile file = new ProjectFile();
+      ProjectCalendar calendar1 = file.addDefaultBaseCalendar();
+      ProjectCalendar calendar2 = file.addDefaultBaseCalendar();
+
+      // Saturday: only calendar1 has a working exception, calendar2 does not work Saturdays
+      LocalDate saturday = LocalDate.of(2022, 11, 5);
+      calendar1.addCalendarException(saturday).add(new LocalTimeRange(LocalTime.of(8, 0), LocalTime.of(12, 0)));
+
+      // Monday: calendar1 has a working exception, calendar2 has a non-working exception
+      LocalDate monday = LocalDate.of(2022, 11, 7);
+      calendar1.addCalendarException(monday).add(new LocalTimeRange(LocalTime.of(9, 0), LocalTime.of(13, 0)));
+      calendar2.addCalendarException(monday);
+
+      // Tuesday: both calendars have working exceptions which overlap from 10:00 to 13:00
+      LocalDate tuesday = LocalDate.of(2022, 11, 8);
+      calendar1.addCalendarException(tuesday).add(new LocalTimeRange(LocalTime.of(9, 0), LocalTime.of(13, 0)));
+      calendar2.addCalendarException(tuesday).add(new LocalTimeRange(LocalTime.of(10, 0), LocalTime.of(17, 0)));
+
+      CombinedCalendar combined = new CombinedCalendar(calendar1, calendar2);
+
+      assertTrue(combined.getException(saturday).isEmpty());
+      assertTrue(combined.getException(monday).isEmpty());
+
+      ProjectCalendarException exception = combined.getException(tuesday);
+      assertEquals(1, exception.size());
+      assertEquals(new LocalTimeRange(LocalTime.of(10, 0), LocalTime.of(13, 0)), exception.get(0));
+
+      // Wednesday: neither calendar has an exception
+      assertNull(combined.getException(LocalDate.of(2022, 11, 9)));
+
+      // Repeated lookups return the same result without adding exceptions to the combined calendar
+      assertSame(exception, combined.getException(tuesday));
+      assertTrue(combined.getCalendarExceptions().isEmpty());
    }
 }

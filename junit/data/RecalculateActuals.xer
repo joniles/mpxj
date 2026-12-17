@@ -1,0 +1,20 @@
+ERMHDR	19.12	2026-03-04	Project	synthetic	Synthetic Test	dbxDatabaseNoName	Project Management	USD
+%T	PROJECT
+%F	proj_id	proj_short_name	clndr_id	last_recalc_date	plan_start_date	export_flag	act_pct_link_flag
+%R	110	SYN-ACT	10	2026-03-04 08:00	2026-03-02 08:00	Y	Y
+%T	CALENDAR
+%F	clndr_id	default_flag	clndr_name	proj_id	clndr_type	day_hr_cnt	week_hr_cnt	clndr_data
+%R	10	Y	Five day week		CA_Base	8	40	(0||CalendarData()((0||DaysOfWeek()((0||1()())(0||2()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||3()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||4()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||5()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||6()((0||0(s|08:00|f|12:00)())(0||1(s|13:00|f|17:00)())))(0||7()())))(0||Exceptions()()))
+%T	RSRC
+%F	rsrc_id	rsrc_short_name	rsrc_name	rsrc_type	clndr_id
+%R	500	CREW1	Crew one	RT_Labor	10
+%T	PROJWBS
+%F	wbs_id	proj_id	seq_num	proj_node_flag	wbs_short_name	wbs_name	parent_wbs_id
+%R	210	110	0	Y	SYN-ACT	Synthetic actual work	
+%T	TASK
+%F	task_id	proj_id	wbs_id	clndr_id	complete_pct_type	task_type	duration_type	status_code	task_code	task_name	remain_drtn_hr_cnt	target_drtn_hr_cnt	act_start_date	act_end_date	target_start_date	target_end_date	early_start_date	early_end_date	restart_date	reend_date
+%R	600	110	210	10	CP_Drtn	TT_Rsrc	DT_FixedDUR2	TK_Active	A2000	Activity gamma	16	40	2026-03-02 08:00		2026-03-02 08:00	2026-03-06 17:00	2026-03-04 08:00	2026-03-05 17:00	2026-03-04 08:00	2026-03-05 17:00
+%T	TASKRSRC
+%F	taskrsrc_id	task_id	proj_id	rsrc_id	target_qty	remain_qty	act_reg_qty	target_qty_per_hr	remain_qty_per_hr	act_start_date	act_end_date	target_start_date	target_end_date	restart_date	reend_date	target_lag_drtn_hr_cnt	relag_drtn_hr_cnt
+%R	700	600	110	500	80	48	32	2	2	2026-03-02 08:00		2026-03-02 08:00	2026-03-06 17:00	2026-03-04 08:00	2026-03-06 17:00	8	8
+%E
